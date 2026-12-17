@@ -1,0 +1,8 @@
+2026-03-01T10:00:01Z INFO server started
+2026-03-01T10:00:05Z ERROR failed to connect to database
+2026-03-01T10:00:06Z WARN retrying
+2026-03-01T10:00:09Z ERROR failed to connect to database
+2026-03-01T10:00:15Z ERROR timeout while rendering template
+2026-03-01T10:00:16Z INFO request done
+2026-03-01T10:00:20Z ERROR failed to connect to database
+2026-03-01T10:00:22Z ERROR disk almost full

@@ -3,6 +3,7 @@ composition, selection and judgement is an event; nothing is ever rewritten."""
 from __future__ import annotations
 
 import json
+import threading
 import time
 from hashlib import sha256
 from pathlib import Path
@@ -21,6 +22,14 @@ class Ledger:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._tail = None  # (next seq, previous digest); the file is read in full only once per process
+        self._lock = threading.Lock()  # concurrent rollouts append from several threads; the chain must stay serial
+
+    def _last(self) -> tuple[int, str]:
+        if self._tail is None:
+            rows = self.events()
+            self._tail = (len(rows), rows[-1]["digest"]) if rows else (0, "")
+        return self._tail
 
     def events(self) -> list[dict]:
         if not self.path.is_file():
@@ -32,12 +41,16 @@ class Ledger:
         return rows
 
     def append(self, event: str, **fields) -> dict:
-        rows = self.events()
-        previous = rows[-1]["digest"] if rows else ""
-        payload = {"seq": len(rows), "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
-        record = {**payload, "digest": _digest(previous, payload)}
-        with self.path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        reserved = {"seq", "ts", "event", "digest"} & set(fields)
+        if reserved:
+            raise LedgerError(f"ledger field(s) reserved for the chain: {sorted(reserved)}")
+        with self._lock:
+            seq, previous = self._last()
+            payload = {"seq": seq, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
+            record = {**payload, "digest": _digest(previous, payload)}
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._tail = (seq + 1, record["digest"])
         return record
 
     def verify(self) -> int:
@@ -55,7 +68,7 @@ class Ledger:
 
     def usage(self) -> dict:
         """Counts are by *initiation* (reserved events), so concurrent charges cannot both pass a limit."""
-        totals = {"proposer_calls": 0, "rollouts": 0, "input_tokens": 0, "output_tokens": 0}
+        totals = {"improver_calls": 0, "rollouts": 0, "input_tokens": 0, "output_tokens": 0}
         for row in self.events():
             use = row.get("usage") or {}
             totals["input_tokens"] += int(use.get("input_tokens") or 0)
@@ -64,7 +77,7 @@ class Ledger:
                 if row.get("kind") == "rollout":
                     totals["rollouts"] += 1
                 else:
-                    totals["proposer_calls"] += 1
+                    totals["improver_calls"] += 1
         return totals
 
     def frozen(self) -> bool:

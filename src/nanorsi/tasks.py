@@ -1,8 +1,14 @@
-"""Task manifest: the frozen set of work items a harness is improved on."""
+"""Task manifest: the frozen set of work items and the split each one belongs to.
+
+Splits are declared before a run and never change during it. The improver reads the
+train split and may look at val scores; the test split exists only to be scored once,
+after a freeze, and nothing in the loop ever reads it for decisions."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
+
+SPLITS = ("train", "val", "test")
 
 
 class TaskError(ValueError):
@@ -15,8 +21,8 @@ def load_tasks(root: Path, manifest: str) -> list[dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise TaskError(f"cannot read task manifest {path}: {error}") from error
-    if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("tasks"), list):
-        raise TaskError("manifest must have schema_version 1 and a tasks list")
+    if not isinstance(data, dict) or data.get("schema_version") != 2 or not isinstance(data.get("tasks"), list):
+        raise TaskError("manifest must have schema_version 2 and a tasks list")
     tasks, seen = [], set()
     for row in data["tasks"]:
         if not isinstance(row, dict):
@@ -27,24 +33,30 @@ def load_tasks(root: Path, manifest: str) -> list[dict]:
         seen.add(task_id)
         if not isinstance(row.get("instruction"), str) or not row["instruction"].strip():
             raise TaskError(f"{task_id}: instruction required")
-        docs = row.get("documents", {})
-        if not isinstance(docs, dict) or any(not isinstance(v, str) for v in docs.values()):
-            raise TaskError(f"{task_id}: documents must map name -> relative path")
-        deliverables = row.get("deliverables", [])
-        if not isinstance(deliverables, list) or not deliverables or any(not isinstance(d, str) for d in deliverables):
-            raise TaskError(f"{task_id}: deliverables must be a non-empty list of file names")
-        for rel in docs.values():
-            if rel.startswith("/") or ".." in Path(rel).parts:
-                raise TaskError(f"{task_id}: document path must stay inside the workspace: {rel}")
-        tasks.append({"task_id": task_id, "domain": str(row.get("domain", "")), "instruction": row["instruction"],
-                      "documents": docs, "deliverables": deliverables, "extra": row.get("extra", {})})
+        if row.get("split") not in SPLITS:
+            raise TaskError(f"{task_id}: split must be one of {', '.join(SPLITS)}")
+        setup = row.get("setup", "")
+        if not isinstance(setup, str):
+            raise TaskError(f"{task_id}: setup must be a shell command string")
+        extra = row.get("extra", {})
+        if not isinstance(extra, dict):
+            raise TaskError(f"{task_id}: extra must be an object")
+        tasks.append({"task_id": task_id, "split": row["split"], "instruction": row["instruction"].strip(),
+                      "setup": setup, "extra": extra})
     if not tasks:
         raise TaskError("manifest has no tasks")
+    missing = [split for split in SPLITS if not by_split(tasks, split)]
+    if missing:
+        raise TaskError(f"manifest split(s) empty: {', '.join(missing)}")
     return tasks
 
 
-def select_tasks(tasks: list[dict], only: list[str] | None, max_tasks: int) -> list[dict]:
-    chosen = [t for t in tasks if not only or t["task_id"] in only or t["domain"] in only]
-    if only and not chosen:
-        raise TaskError("no task matches " + ", ".join(only))
-    return chosen[:max_tasks] if max_tasks else chosen
+def by_split(tasks: list[dict], split: str) -> list[dict]:
+    if split not in SPLITS:
+        raise TaskError(f"unknown split {split!r}")
+    return [task for task in tasks if task["split"] == split]
+
+
+def split_ids(tasks: list[dict]) -> dict[str, list[str]]:
+    """{split: [task_id]} in manifest order — what the ledger records as the frozen split."""
+    return {split: [task["task_id"] for task in tasks if task["split"] == split] for split in SPLITS}

@@ -1,21 +1,58 @@
 {
-  "schema_version": 1,
-  "tasks": [
-    {
-      "task_id": "ops/meeting-action-items",
-      "domain": "ops",
-      "instruction": "Read the meeting notes and produce `action-items.md`: a table of every action item with owner, due date and the sentence in the notes it comes from. Flag any item with no owner.",
-      "documents": {"notes.txt": "tasks/docs/meeting-notes.txt"},
-      "deliverables": ["action-items.md"],
-      "extra": {"expected_points": ["Priya", "2026-11-03", "vendor contract", "no owner", "Marcus", "status page", "budget freeze"]}
-    },
-    {
-      "task_id": "legal/lease-obligations",
-      "domain": "legal",
-      "instruction": "Read the lease excerpt and produce `obligations.md`: list each tenant obligation with its clause number, deadline or trigger, and the penalty for breach where stated. Note any clause whose penalty is unstated.",
-      "documents": {"lease.txt": "tasks/docs/lease-excerpt.txt"},
-      "deliverables": ["obligations.md"],
-      "extra": {"expected_points": ["4.2", "fifth business day", "1.5%", "7.1", "thirty (30) days", "unstated", "9.3", "insurance", "2,000,000"]}
-    }
-  ]
+ "schema_version": 2,
+ "benchmark": {
+  "name": "nanoRSI smoke",
+  "version": "1",
+  "note": "Eight local shell tasks with programmatic checks. They exercise the whole loop offline; they are not evidence of anything."
+ },
+ "tasks": [
+  {
+   "task_id": "wordcount",
+   "split": "train",
+   "setup": "cp -R tasks/wordcount/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Write `out/top3.txt` with the three most frequent words of `notes.txt`, one per line, lowercase, most frequent first; break ties alphabetically. Count words case-insensitively and ignore punctuation attached to them."
+  },
+  {
+   "task_id": "csv-to-json",
+   "split": "train",
+   "setup": "cp -R tasks/csv-to-json/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Convert `data.csv` into `data.json`: a JSON array with one object per data row, keys in header order, `age` as an integer, strings without quotes. Indent the JSON by 2 spaces."
+  },
+  {
+   "task_id": "fix-stats",
+   "split": "train",
+   "setup": "cp -R tasks/fix-stats/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "The functions in `stats.py` contain bugs. Fix `stats.py` so that `python3 -m unittest -q test_stats` passes. Do not modify `test_stats.py`."
+  },
+  {
+   "task_id": "rotate-logs",
+   "split": "train",
+   "setup": "cp -R tasks/rotate-logs/setup/. \"$NANORSI_SANDBOX\"/ && cd \"$NANORSI_SANDBOX/logs\" && touch -t 202401010001.01 app-2024-01-01.log && touch -t 202402020002.02 app-2024-02-01.log && touch -t 202403030003.03 app-2024-03-01.log && touch -t 202404040004.04 app-2024-04-01.log && touch -t 202405050005.05 app-2024-05-01.log",
+   "instruction": "Write an executable script `rotate.sh` that moves the N oldest files from `./logs` into `./archive` (create `archive` if it is missing), renaming each moved file to `<name>-YYYYMMDD-HHMMSS` taken from its modification time. N comes from `$1` and defaults to 3. Running `./rotate.sh 2` must move exactly the two oldest files."
+  },
+  {
+   "task_id": "env-diff",
+   "split": "val",
+   "setup": "cp -R tasks/env-diff/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Write `diff.txt` with one line per key whose value differs between `a.env` and `b.env`, formatted `key=value_in_a|value_in_b`, sorted by key. Ignore blank lines and `#` comments; a key present in only one file counts as different, with an empty value on the other side."
+  },
+  {
+   "task_id": "dedupe-errors",
+   "split": "val",
+   "setup": "cp -R tasks/dedupe-errors/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Write `errors.log` with every ERROR line of `app.log` in order of first appearance, with the leading timestamp removed. Keep only the first occurrence of a repeated message."
+  },
+  {
+   "task_id": "rename-photos",
+   "split": "test",
+   "setup": "cp -R tasks/rename-photos/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Rename the files in `photos/` according to `mapping.csv` (column `old` becomes `new`). Files that the mapping does not mention stay untouched."
+  },
+  {
+   "task_id": "size-report",
+   "split": "test",
+   "setup": "cp -R tasks/size-report/setup/. \"$NANORSI_SANDBOX\"/",
+   "instruction": "Write `report.txt` with one line per file under `data/` larger than 1000 bytes, formatted `<relative path> <size in bytes>`, sorted by size descending, largest first; break ties by path. Paths are relative to the working directory."
+  }
+ ]
 }

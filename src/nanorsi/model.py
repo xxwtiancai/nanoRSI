@@ -54,7 +54,7 @@ class Model:
 
     def call(self, messages: list[dict], *, max_tokens: int | None = None, retries: int = 3) -> tuple[str, dict]:
         payload = {"model": self.config.model, "messages": messages,
-                   "thinking": {"type": self.config.thinking},
+                   "thinking": {"type": self.config.thinking}, "temperature": self.config.temperature,
                    "max_tokens": max_tokens or self.config.max_tokens}
         last = None
         for attempt in range(retries + 1):
@@ -107,17 +107,24 @@ def parse_reply(text: str) -> tuple[dict, list[str]]:
     return header, [body for body in _FENCE.findall(text)]
 
 
-def ask(model: Model, system: str, user: str, *, max_tokens: int | None = None) -> tuple[dict, list[str], dict]:
-    """One improver call with a single structured retry on an unparseable reply."""
+def ask(model: Model, system: str, user: str, *, max_tokens: int | None = None,
+        keep: Path | None = None) -> tuple[dict, list[str], dict]:
+    """One improver call with a single structured retry on an unparseable reply. `keep` files the whole exchange."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    transcript = [f"# SYSTEM\n\n{system}\n\n# USER\n\n{user}"]
     text, usage = model.call(messages, max_tokens=max_tokens)
     try:
         header, bodies = parse_reply(text)
     except ModelError as error:
+        transcript.append(f"# REPLY, INVALID ({error})\n\n{text}")
         messages += [{"role": "assistant", "content": text},
                      {"role": "user", "content": f"INVALID REPLY ({error}). Answer again: exactly one JSON "
                                                  "header line first, then any fenced bodies."}]
         text, more = model.call(messages, max_tokens=max_tokens)
         usage = {k: usage.get(k, 0) + more.get(k, 0) for k in ("calls", "input_tokens", "output_tokens")}
         header, bodies = parse_reply(text)
+    finally:
+        if keep is not None:
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            keep.write_text("\n\n".join([*transcript, f"# REPLY\n\n{text}"]), encoding="utf-8")
     return header, bodies, usage

@@ -1,5 +1,6 @@
-"""The one starter template: a base harness, an offline task set the loopback runner
-can execute, and a keyword judge so the whole loop runs without a benchmark."""
+"""The one starter template: a seed harness for the built-in terminal agent, its
+improver instructions, and a small local benchmark with fixed splits and programmatic
+checks — so the whole loop runs end to end with nothing but a model endpoint."""
 from __future__ import annotations
 
 import json

@@ -1,0 +1,148 @@
+# Minimal RSI: the v0.6 design
+
+Status: implemented on the core; the controlled Terminal-Bench study is the next step.
+This document records why v0.5 was replaced, what v0.6 claims and does not claim, and
+the protocol every reported number has to pass.
+
+## 1. Why v0.5 was not recursive self-improvement
+
+v0.5 reimplemented the Harness² recursion faithfully and was measured against the
+paper's own code on the paper's own benchmark, with the same models and judge
+([three rounds on LAB](../../examples/results/harness2-lab-nanorsi/README.md)). The
+implementation was sound; the shape had four structural problems.
+
+| # | Problem | Evidence |
+| --- | --- | --- |
+| 1 | The selection signal was an opinion. Adoption was decided by a model comparing trajectories "under matched configuration", with no ground truth. | Round 2: 2 of 5 `mitigates` verdicts pointed at a lower score, and 3 of 3 `neutral` verdicts missed a real gain. |
+| 2 | There was no generation. Each task got its own one-shot propose/probe/compose pass; no improved system carried into a next round. | `recursion.py`: per-task `base → INV/DOM → compose → final`; nothing survives except a lesson line. |
+| 3 | The improver was outside the improved surface. Its prompts were source code. | `propose.py`, `probe.py`, `select.py`. |
+| 4 | The evaluation was not one the field recognises as an RSI benchmark, and its base was near ceiling. | LAB appears in 3 of the 241 papers in our notes; base 0.85–0.87 partial. |
+
+The one mechanism that did work — rescuing visibly broken runs — needs no judgement of
+quality, which is exactly what the contrast gate could not supply.
+
+## 2. What v0.6 claims
+
+**Definition.** A system `S` = an agent harness plus the improver's own instructions,
+all in one editable tree. Each generation: run `S` on the train split, have the
+improver diagnose the failures (train rollouts plus the parent's own earlier validation
+rollouts, already paid for — with eight train tasks the train split alone can be all
+passes while validation still fails; test rollouts are never shown) and prescribe
+children, score the parent and every valid child on the val split in the same session,
+keep a child only if it passes strictly more val tasks than its parent. The improved `S`
+is both the next performer and the next improver. Every improver call is filed as a
+transcript (`.nanorsi/improver/`): what it read and what it answered.
+
+**What makes it recursive rather than iterative.** `improver/improver.md` and
+`improver/lessons.md` are editable by the improver itself from the record of which
+hypotheses survived validation. In `iterative` mode they stay as seeded. That control
+is the whole point: if recursive ≈ iterative, that is the finding.
+
+**What it does not claim.** General RSI, accelerating returns, or gains that survive
+every benchmark. The loop is monotone on validation by construction; whether the gain
+transfers to held-out tasks is an empirical question answered once per run.
+
+## 3. Shape
+
+```
+nanorsi/  (14 modules, ~1,700 lines, standard library only)
+  agent.py     the built-in terminal agent — the "self"; fixed loop, editable knobs and text
+  improve.py   diagnose → prescribe → self-edit, three structured calls in one reply grammar
+  evolve.py    generations: evidence, children, same-session validation, archive, resume
+  scoring.py   objective scores through the workspace evaluator; the test split is scored once
+  harness.py   the editable surface and its validation (text, policy schema, improver files)
+  ledger / model / runner / tasks / config / report / cli / templates
+examples/benchmarks/terminal_bench/
+  the benchmark adapter: Harbor agent, command runner, fixed splits, health check
+```
+
+The loop code is fixed. Everything the improver changes is a readable diff of text or
+of `policy.toml` (step limit, output truncation, condensation window, verification
+nudge, loop detection, periodic reminder). Nothing the model writes is executed by the
+loop.
+
+## 4. Benchmark: Terminal-Bench 2.0
+
+Across the 241 RSI papers in `docs/research/notes/`, the benchmarks that appear are:
+SWE-bench 22, ALFWorld 17, AIME 17, **Terminal-Bench 14**, WebShop 8, AppWorld 7,
+LiveCodeBench 6, ScienceWorld 6, BFCL 5. Terminal-Bench was chosen because
+
+- every task ships its own tests — the reward is programmatic, which is precisely the
+  signal v0.5 lacked;
+- harness sensitivity is an industry result there: with one model held fixed, harness
+  work alone moved Terminal-Bench 2.0 from 52.8 % to 66.5 % (LangChain, gpt-5.2-codex);
+- it runs on one laptop: Docker, 89 tasks, 50 of the 57 measured images under 0.5 GB.
+
+SWE-bench Verified, the most cited benchmark in the notes, needs 1 GB+ of environment
+image per instance and was out of reach of this machine's free disk.
+
+### Splits
+
+Terminal-Bench 2.0 has a single test split of 89 tasks and no official train split, so
+the split is ours and published:
+
+1. **Health check first.** Each candidate task's own reference solution is run once on
+   the machine that will run the study (`health.py`). Only tasks with reward 1 are
+   eligible — a task that cannot grade its own solution cannot grade an agent.
+2. **Fixed draw.** Among healthy tasks with an agent timeout of at most 900 s,
+   train / val / test are drawn by a seeded, category-stratified order
+   (`prepare.py draw-splits`); the result is committed under `splits/`.
+3. **Holdout.** Every task outside train/val/test (63 of the 89) is a holdout the loop
+   never touches, scored afterwards with `nanorsi eval --harness evolved=DIR`.
+
+| Profile | train | val | test | Cost on the pilot machine |
+| --- | ---: | ---: | ---: | --- |
+| `nano` | 8 | 6 | 12 | ≈ 2 h for a complete recursive run at 3 workers |
+| `holdout` | — | — | 63 | overnight; the transfer test |
+
+### Running Terminal-Bench on this network
+
+Measured facts from the pilot, each with its mitigation (no task file is modified):
+
+| Fact | Mitigation |
+| --- | --- |
+| All 89 prebuilt images are amd64-only. | Rosetta emulation in Docker Desktop; ≈ 1.8× CPU on a pure-Python loop. |
+| Docker Hub returns 429 to anonymous pulls; the limit is shared on this IP. | Pre-pull through a mirror and tag with the official name. |
+| Container egress to GitHub asset hosts is reset intermittently; the host reaches them through its own proxy. | A per-job Harbor config gives task containers the host proxy; package mirrors stay direct. |
+| Every test script bootstraps `uv` from astral.sh/GitHub at verify time; a flake voids the trial and reads as zero. | The agent finishes by repeating that bootstrap with retries; a trial whose verifier still could not run is left ungraded, never zero. |
+
+## 5. Protocol for every reported number
+
+- **Arms**, same seed harness, same splits, same budgets: `recursive` (improver may
+  rewrite itself), `iterative` (improver frozen), and the seed harness itself.
+- **Selection** uses val only; the parent is re-measured in the same session as its
+  children; a child must be strictly better on the tasks graded for both.
+- **Test** is scored once per harness after `freeze`. Report the mean, a percentile
+  bootstrap band over tasks, and the paired win/tie/loss against the seed.
+- **Noise is measured, not assumed.** On the smoke benchmark the same harness scored
+  0.5 and 1.0 on the same task in consecutive draws; agent calls therefore run at
+  temperature 0, and val has several tasks rather than one.
+- **Published with the result**: the ledger, the accepted edits as a readable list, the
+  improver's own rewrites, budgets (rollouts, improver calls, tokens, wall time), and
+  the list of tasks excluded by the health check.
+
+## 6. Pilot measurements (2026-12-17/18, one M1 Pro, GLM-5.3)
+
+| Measurement | Value |
+| --- | --- |
+| Official Terminus-2 + GLM-5.3 on six short Terminal-Bench 2.0 tasks, 3 workers | 5 / 6 passed; 16 min for the whole job |
+| Per rollout on those tasks | 4–9 steps; ≈ 20 k input tokens (≈ 80 % cached), ≈ 6 k output; 2–4 min wall |
+| nanoRSI v0.6 on the eight-task smoke benchmark, 2 generations, recursive | 22 rollouts, 5 improver calls, 142 k input / 10.6 k output tokens; evolve 209 s, test 100 s |
+
+In the smoke run the improver's first prescription (an always-on format reminder) tied
+the re-measured parent and was rejected; it then rewrote its own instructions
+("an always-on instruction is probably the wrong shape for a minority lapse"; "a tied
+score is a rejection; do not re-prescribe the same edit hoping for a better draw") and
+prescribed a different mechanism, a periodic reminder in `policy.toml`, which was
+adopted. That is the recursion operating as designed on a real model. It is a
+mechanism demonstration on a toy benchmark and is not evidence of anything.
+
+## 7. Open questions the study has to answer
+
+1. Does the evolved harness beat the seed on held-out Terminal-Bench tasks, and by how
+   much against the measured noise band?
+2. Does `recursive` differ from `iterative` at equal budget?
+3. How does the evolved nanoRSI agent compare with the official Terminus-2 harness on
+   the same model and tasks (the strawman check)?
+4. Where does the loop stall — and are stalls honest (no better child exists at this
+   budget) or an artefact of single-draw validation?

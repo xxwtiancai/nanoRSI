@@ -7,8 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "nanorsi"
 EXPECTED_MODULES = {
-    "__init__.py", "cli.py", "config.py", "experience.py", "harness.py", "judge.py", "ledger.py", "model.py",
-    "probe.py", "propose.py", "recursion.py", "report.py", "runner.py", "select.py", "tasks.py", "templates.py",
+    "__init__.py", "agent.py", "cli.py", "config.py", "evolve.py", "harness.py", "improve.py", "ledger.py",
+    "model.py", "report.py", "runner.py", "scoring.py", "tasks.py", "templates.py",
 }
 
 

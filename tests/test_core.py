@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,73 +7,144 @@ from pathlib import Path
 from nanorsi import harness, tasks
 from nanorsi.config import ConfigError, load_config
 from nanorsi.ledger import Ledger, LedgerError
-from nanorsi.model import Model, ModelError, parse_reply
+from nanorsi.model import Model, ModelError, ask, parse_reply
+from nanorsi.scoring import parse_score
 from nanorsi.templates import render
 
 
+ORIGINAL = Path(tempfile.mkdtemp()) / "ws"
+
+
+def _workspace(test):
+    tmp = Path(tempfile.mkdtemp())
+    test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    root = tmp / "ws"
+    render(root, goal="g")
+    return root
+
+
+def render_text(root: Path) -> str:
+    global ORIGINAL
+    if not ORIGINAL.exists():
+        render(ORIGINAL, goal="g")
+    return (ORIGINAL / "nanorsi.toml").read_text(encoding="utf-8")
+
+
 class ConfigTests(unittest.TestCase):
-    def test_template_config_loads_and_rejects_bad_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "ws"
-            render(root, goal="g")
-            config = load_config(root / "nanorsi.toml")
-            self.assertEqual((config.mode, config.k, config.runner.kind), ("agg", 1, "loopback"))
-            text = (root / "nanorsi.toml").read_text().replace('mode = "agg"', 'mode = "tree"')
-            (root / "nanorsi.toml").write_text(text)
-            with self.assertRaises(ConfigError):
-                load_config(root / "nanorsi.toml")
+    def test_template_config_and_validation(self):
+        root = _workspace(self)
+        config = load_config(root / "nanorsi.toml")
+        self.assertEqual((config.experiment.mode, config.experiment.generations, config.runner.kind), ("recursive", 3, "agent"))
+        self.assertEqual(len(config.eval_command), 2)
+        for old, new, message in (('mode = "recursive"', 'mode = "tree"', "recursive or iterative"),
+                                  ("generations = 3", "generations = 0", "between 1 and 50"),
+                                  ('kind = "agent"', 'kind = "loopback"', "agent or command"),
+                                  ("children = 2", "children = 9", "between 1 and 6")):
+            path = root / "nanorsi.toml"
+            path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, message):
+                load_config(path)
+            path.write_text(render_text(root), encoding="utf-8")
+
+    def test_the_built_in_agent_needs_an_evaluator_and_a_command_runner_does_not(self):
+        root = _workspace(self)
+        path = root / "nanorsi.toml"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        lines[lines.index("[eval]") + 1] = "command = []"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ConfigError, r"\[eval\] command is required"):
+            load_config(path)
+        lines[lines.index('kind = "agent"')] = 'kind = "command"\ncommand = ["true"]'
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual((load_config(path).runner.kind, load_config(path).eval_command), ("command", []))
 
 
 class LedgerTests(unittest.TestCase):
-    def test_append_verify_and_tamper_detection(self):
+    def test_append_verify_usage_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Ledger(Path(tmp) / "ledger.jsonl")
             ledger.append("configured", x=1)
             ledger.append("reserved", kind="rollout")
             ledger.append("rollout", task="t", usage={"input_tokens": 5, "output_tokens": 1})
-            self.assertEqual(ledger.verify(), 3)
-            self.assertEqual(ledger.usage()["rollouts"], 1)
+            ledger.append("reserved", kind="improver")
+            self.assertEqual(ledger.verify(), 4)
+            self.assertEqual((ledger.usage()["rollouts"], ledger.usage()["improver_calls"], ledger.usage()["input_tokens"]), (1, 1, 5))
+            later = Ledger(Path(tmp) / "ledger.jsonl")  # a second process continues the same chain
+            self.assertEqual(later.append("generation", n=1)["seq"], 4)
+            self.assertEqual(ledger.verify(), 5)
             lines = ledger.path.read_text().splitlines()
             lines[0] = lines[0].replace('"x": 1', '"x": 2')
             ledger.path.write_text("\n".join(lines) + "\n")
             with self.assertRaises(LedgerError):
-                ledger.verify()
+                Ledger(ledger.path).verify()
+            with self.assertRaisesRegex(LedgerError, "reserved"):
+                Ledger(Path(tmp) / "other.jsonl").append("freeze", digest="not allowed")
 
 
 class HarnessTests(unittest.TestCase):
+    def test_policy_schema(self):
+        self.assertEqual(harness.validate_policy({}), harness.POLICY_DEFAULTS)
+        self.assertEqual(harness.validate_policy({"max_steps": 7})["max_steps"], 7)
+        for bad in ({"max_steps": 0}, {"max_steps": True}, {"loop_limit": 99}, {"verify_before_done": "yes"}, {"reminder_text": 5}, {"typo": 1}):
+            with self.subTest(bad=bad), self.assertRaises(harness.HarnessError):
+                harness.validate_policy(bad)
+
     def test_validate_edit_render(self):
-        tree = {"systemprompt.md": "Be careful.\n", "skills/legal/SKILL.md": "description: legal memo structure\n\nUse headings.\n"}
+        tree = {"systemprompt.md": "Be careful.\n", "policy.toml": "max_steps = 5\n",
+                "improver/improver.md": "# Improve\n", "skills/verify/SKILL.md": "description: verify\n\nRun checks.\n"}
         harness.validate(tree)
-        rendered = harness.render_always_on(tree)
-        self.assertIn("Be careful.", rendered)
-        self.assertIn("`legal`: legal memo structure", rendered)
+        self.assertEqual(harness.policy(tree)["max_steps"], 5)
+        self.assertIn("`verify`: verify", harness.render_always_on(tree))
+        self.assertEqual(harness.render_improver(tree), "# improver/improver.md\n# Improve")
         updated = harness.apply_edit(tree, "guardrails.md", "- Read twice")
         self.assertEqual(harness.diff_summary(tree, updated)["added"], ["guardrails.md"])
-        with self.assertRaises(harness.HarnessError):
-            harness.apply_edit(tree, "evaluator/evaluate.py", "x")
-        with self.assertRaises(harness.HarnessError):
-            harness.validate({"skills/a/SKILL.md": "only\n"})
+        updated = harness.apply_edit(tree, "policy.toml", "recent_steps = 20\n")
+        self.assertEqual(harness.policy(updated)["recent_steps"], 20)
+        for rel, body in (("evaluator/evaluate.py", "x"), ("improver/notes.md", "x"), ("policy.toml", "max_steps = 999\n"),
+                          ("improver/lessons.md", "  \n"), ("skills/a/SKILL.md", "only\n")):
+            with self.subTest(rel=rel), self.assertRaises(harness.HarnessError):
+                harness.apply_edit(tree, rel, body)
+        self.assertNotIn("# Improve", harness.describe(tree, "agent"))
+        self.assertIn("# Improve", harness.describe(tree))
 
-    def test_write_and_read_tree_roundtrip(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tree = {"systemprompt.md": "a\n", "scripts/check.py": "print(1)\n"}
-            harness.write_tree(tree, Path(tmp) / "h")
-            self.assertEqual(harness.read_tree(Path(tmp) / "h"), tree)
+    def test_template_harness_validates_and_write_read_roundtrip(self):
+        root = _workspace(self)
+        tree = harness.read_tree(root / "harness")
+        harness.validate(tree)
+        self.assertIn(harness.IMPROVER_PROMPT, tree)
+        out = Path(tempfile.mkdtemp()) / "h"
+        harness.write_tree(tree, out)
+        self.assertEqual(harness.read_tree(out), tree)
 
 
 class TaskTests(unittest.TestCase):
-    def test_manifest_rules(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "m.json").write_text(json.dumps({"schema_version": 1, "tasks": [
-                {"task_id": "a", "instruction": "do", "documents": {"d": "docs/d.txt"}, "deliverables": ["out.md"]},
-                {"task_id": "a", "instruction": "do", "deliverables": ["out.md"]}]}))
-            with self.assertRaises(tasks.TaskError):
-                tasks.load_tasks(root, "m.json")
-            (root / "m.json").write_text(json.dumps({"schema_version": 1, "tasks": [
-                {"task_id": "a", "domain": "x", "instruction": "do", "deliverables": ["out.md"]}]}))
-            loaded = tasks.load_tasks(root, "m.json")
-            self.assertEqual(tasks.select_tasks(loaded, ["x"], 0)[0]["task_id"], "a")
+    def test_manifest_rules_and_splits(self):
+        root = _workspace(self)
+        loaded = tasks.load_tasks(root, "tasks/manifest.json")
+        splits = tasks.split_ids(loaded)
+        self.assertEqual([len(splits[name]) for name in tasks.SPLITS], [4, 2, 2])
+        self.assertEqual(len(tasks.by_split(loaded, "train")), 4)
+        manifest = root / "tasks" / "manifest.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        for mutate, message in ((lambda d: d["tasks"].append(dict(d["tasks"][0])), "duplicated"),
+                                (lambda d: d["tasks"][0].update(split="dev"), "split must be"),
+                                (lambda d: d["tasks"].__setitem__(slice(None), [t for t in d["tasks"] if t["split"] != "test"]), "empty: test"),
+                                (lambda d: d.update(schema_version=1), "schema_version 2")):
+            mutated = json.loads(json.dumps(data))
+            mutate(mutated)
+            manifest.write_text(json.dumps(mutated), encoding="utf-8")
+            with self.assertRaisesRegex(tasks.TaskError, message):
+                tasks.load_tasks(root, "tasks/manifest.json")
+
+
+class ScoreTests(unittest.TestCase):
+    def test_parse_score(self):
+        self.assertEqual(parse_score({"n_passed": 2, "n_criteria": 2}), {"n_passed": 2, "n_criteria": 2, "all_pass": True})
+        self.assertEqual(parse_score({"n_passed": 1, "n_criteria": 2})["all_pass"], False)
+        for bad in ({"n_passed": 0, "n_criteria": 0}, {"n_passed": 3, "n_criteria": 2}, {"n_passed": True, "n_criteria": 1},
+                    {"n_passed": 1, "n_criteria": 1, "all_pass": "yes"}, [], None):
+            with self.subTest(bad=bad):
+                self.assertIsNone(parse_score(bad))
 
 
 class ReplyGrammarTests(unittest.TestCase):
@@ -90,46 +162,26 @@ class ReplyGrammarTests(unittest.TestCase):
             calls["n"] += 1
             return {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
 
-        config = load_config(_template_config())
+        config = load_config(_workspace(self) / "nanorsi.toml")
         text, usage = Model(config.model, api_key="k", transport=transport).call([{"role": "user", "content": "hi"}])
         self.assertEqual((text, usage["input_tokens"], calls["n"]), ("OK", 3, 1))
 
+    def test_ask_files_the_whole_exchange_including_an_invalid_first_reply(self):
+        def scripted(*replies: str):
+            queue = iter(replies)
+            transport = lambda payload: {"choices": [{"message": {"content": next(queue)}}],
+                                         "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
+            return Model(load_config(_workspace(self) / "nanorsi.toml").model, api_key="k", transport=transport)
 
-class ComposeTests(unittest.TestCase):
-    def _compose(self, reply: str):
-        from nanorsi import propose, runner
-        config = load_config(_template_config())
-        transport = lambda payload: {"choices": [{"message": {"content": reply}}], "usage": {}}
-        model = Model(config.model, api_key="k", transport=transport)
-        base = {"systemprompt.md": "Be careful.\n"}
-        inv = propose.Candidate("INV", "guardrails.md", "verify figures", {**base, "guardrails.md": "- Verify figures.\n"})
-        dom = propose.Candidate("DOM", "tool_guidance.md", "cite clauses", {**base, "tool_guidance.md": "- Cite clauses.\n"})
-        ref = runner.Rollout("base1", Path("."), True, True, "trace")
-        contrasts = {"INV": {"contrast": "mitigates", "observation": "o"}, "DOM": {"contrast": "mitigates", "observation": "o"}}
-        return propose.compose(model, {"task_id": "t", "instruction": "do"}, base, [inv, dom], contrasts, ref)
-
-    def test_adopt_takes_the_candidate_tree_without_bodies(self):
-        record, tree = self._compose('{"decision": "adopt_dom", "observation": "dom mitigated", "files": ["tool_guidance.md"]}')
-        self.assertEqual(record["decision"], "adopt_dom")
-        self.assertEqual(tree["tool_guidance.md"], "- Cite clauses.\n")
-        self.assertNotIn("guardrails.md", tree)
-
-    def test_adopt_applies_extra_bodies_on_top(self):
-        record, tree = self._compose('{"decision": "adopt_inv", "observation": "o", "files": ["memory.md"]}\n```markdown\nLesson: verify.\n```')
-        self.assertEqual(tree["guardrails.md"], "- Verify figures.\n")
-        self.assertEqual(tree["memory.md"], "Lesson: verify.\n")
-
-    def test_merge_requires_bodies_and_falls_back_to_keep(self):
-        record, tree = self._compose('{"decision": "merge", "observation": "o", "files": ["guardrails.md", "tool_guidance.md"]}')
-        self.assertEqual(record["decision"], "keep")
-        self.assertIn("merge lists 2 files", record["error"])
-        self.assertEqual(tree, {"systemprompt.md": "Be careful.\n"})
-
-
-def _template_config() -> Path:
-    tmp = Path(tempfile.mkdtemp()) / "ws"
-    render(tmp, goal="g")
-    return tmp / "nanorsi.toml"
+        kept = Path(tempfile.mkdtemp()) / "deep" / "001-diagnose.md"
+        header, bodies, usage = ask(scripted("no header here", '{"files": ["memory.md"]}\n```markdown\n# Memory\n```'), "S", "U", keep=kept)
+        self.assertEqual((header["files"], bodies, usage["calls"]), (["memory.md"], ["# Memory\n"], 2))
+        filed = kept.read_text(encoding="utf-8")
+        self.assertTrue(filed.startswith("# SYSTEM\n\nS\n\n# USER\n\nU\n\n# REPLY, INVALID (reply has no JSON header line)\n\nno header here"))
+        self.assertTrue(filed.endswith("# REPLY\n\n" + '{"files": ["memory.md"]}\n```markdown\n# Memory\n```'))
+        with self.assertRaises(ModelError):
+            ask(scripted("x", "y"), "S", "U", keep=kept)  # invalid twice: still filed, then raised
+        self.assertTrue(kept.read_text(encoding="utf-8").endswith("# REPLY\n\ny"))
 
 
 if __name__ == "__main__":
