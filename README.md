@@ -93,18 +93,22 @@ through two command protocols and keeps the core free of benchmark code
 
 ```bash
 uv tool install harbor && pip install -e .        # Harbor runs Terminal-Bench (Apache-2.0); Docker must be running
-python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
-python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health.json
 python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-nano --model YOUR_MODEL \
   --base-url https://api.example.com/v1 --api-key-file ~/.nanorsi/keys/provider.key
 nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
+
+# On another machine, first find which tasks can grade themselves there, then draw that machine's split:
+python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
+python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health.json
 ```
 
-Tasks enter the split only if their own reference solution passes on the machine that
-will run the study; train / val / test are then a seeded, category-stratified draw, and
-the healthy tasks left over are a holdout the loop never touches. The `nano` profile (8 / 6 / up to 12 tasks; 8 / 6 / 10 in the committed split)
-is a complete run in about two hours on one laptop; the measured costs are in the
-[design note](docs/design/minimal-rsi-v0.6.md).
+A task enters a split only if its own reference solution passes on the machine that
+runs the study: one that cannot grade its own solution cannot grade an agent. The split
+drawn on the pilot machine is committed (`splits/nano.json`, 8 / 6 / up to 12 tasks —
+8 / 6 / 10 there); train / val / test are a seeded, category-stratified draw over the
+healthy tasks and the healthy remainder is a holdout the loop never touches. The `nano`
+profile is a complete run in about two hours on one laptop; the measured costs are in
+the [design note](docs/design/minimal-rsi-v0.6.md).
 
 ## Results
 

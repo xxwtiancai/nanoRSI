@@ -85,16 +85,19 @@ Terminal-Bench 是业界公开衡量 harness 质量的地方：固定同一个�
 
 ```bash
 uv tool install harbor && pip install -e .        # Harbor 运行 Terminal-Bench（Apache-2.0）；需要 Docker
-python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
-python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health.json
 python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-nano --model 你的模型 \
   --base-url https://api.example.com/v1 --api-key-file ~/.nanorsi/keys/provider.key
 nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
+
+# 换一台机器：先查哪些任务在那台机器上能给自己判分，再为那台机器抽划分
+python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
+python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health.json
 ```
 
-只有自身参考解在运行机器上能通过的任务才进入划分；train / val / test 是带种子的、按类别分层的
-固定抽取；健康任务里剩下的那些是循环从未碰过的留出集。`nano` 档（8 / 6 / 至多 12 个任务，已提交的划分是 8 / 6 / 10）在一台笔记本上
-约两小时跑完一轮；实测成本见[设计说明](docs/design/minimal-rsi-v0.6.md)。
+只有自身参考解在运行机器上能通过的任务才进入划分：给不了自己的解判分的任务，也给不了 agent
+判分。试点机器上抽出的划分已提交（`splits/nano.json`，8 / 6 / 至多 12 个任务，那里是 8 / 6 / 10）；
+train / val / test 是健康任务上带种子的、按类别分层的固定抽取，健康任务里剩下的那些是循环从未
+碰过的留出集。`nano` 档在一台笔记本上约两小时跑完一轮；实测成本见[设计说明](docs/design/minimal-rsi-v0.6.md)。
 
 ## 结果
 

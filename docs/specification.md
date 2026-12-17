@@ -8,6 +8,19 @@ passes strictly more validation tasks than its parent, measured in the same sess
 Python 3.11+ and the standard library are the whole runtime. Local execution is
 trusted; this is not a sandbox.
 
+## Reading order
+
+Fourteen files, about 1,750 lines. Each answers one question:
+
+1. `ledger.py` — what is true: an append-only, hash-chained event log.
+2. `harness.py` — what may be edited: the components, their validation, the policy schema.
+3. `agent.py` — who acts: the built-in terminal agent and its fixed loop.
+4. `tasks.py`, `scoring.py` — how a rollout becomes a score, and which split may be read when.
+5. `improve.py` — who improves: diagnose, prescribe, self-edit.
+6. `evolve.py` — how generations connect: evidence, children, same-session validation, archive, resume.
+7. `model.py`, `runner.py`, `config.py` — the seams: any chat endpoint, any shell, one validated TOML.
+8. `report.py`, `cli.py`, `templates.py` — how a run is read and started.
+
 ## Module map
 
 | Module | Responsibility |

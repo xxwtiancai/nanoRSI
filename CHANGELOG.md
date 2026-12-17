@@ -10,7 +10,7 @@
 - **New starter template**: a seed harness for the terminal agent with the improver's instructions and `policy.toml`, and an eight-task smoke benchmark with fixed splits and programmatic checks, verified in both directions by a test (an empty sandbox must fail, the reference solution must pass). It exercises the loop offline and is not evidence of anything.
 - **Terminal-Bench 2.0 adapter** (`examples/benchmarks/terminal_bench/`): the built-in agent as a Harbor `BaseAgent`, a command runner that fuses Harbor's verifier into `score.json`, a reference-solution health check, a seeded category-stratified split draw, image pre-pull, and per-job network settings. Measured on one M1 Pro with GLM-5.3: official Terminus-2 passes 5 of 6 short tasks at 2–4 min per rollout. The controlled study is the next step; no Terminal-Bench result is claimed in this release.
 - **Archived**: the v0.5 core, its tests and the LAB adapter move to `examples/v0.5/`, its specification and charter to `docs/v0.5/`. The published LAB studies stay under `examples/results/`.
-- Architecture budgets hold: 14 modules, ≈ 1,700 lines, longest function 44 lines, standard library only.
+- Architecture budgets hold: 14 modules, ≈ 1,700 lines, longest function 49 lines, standard library only.
 
 ## 0.5.0 — rewrite around the Harness² recursion
 
