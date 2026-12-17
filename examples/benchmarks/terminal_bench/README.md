@@ -17,7 +17,7 @@ prepare.py     draw-splits: seeded, category-stratified train / val / test from 
                prepare: write a nanoRSI workspace with the manifest, the seed harness, the config
 prepull.py     pull task images through a mirror and tag them with their official names
 harbor_agent.py  three Harbor agents (see below)
-runner.py      NANORSI_REQUEST → one Harbor trial → NANORSI_RESULT + score.json
+runner.py      NANORSI_REQUEST → one Harbor trial (a second one only if the first was ungraded) → NANORSI_RESULT + score.json
 harness/       the seed harness for the terminal agent (what the loop edits)
 ```
 
@@ -84,8 +84,11 @@ criterion per task).
 
 **Ungraded is not zero.** If the verifier could not run for an infrastructure reason
 (its `uv` download was reset, `apt` could not resolve a mirror), the trial is left
-without a score and `infra-failure.txt` names the marker. nanoRSI counts an ungraded
-rollout as a failed rollout for the budget and never as a zero for the harness.
+without a score, `infra-failure.txt` names the marker, and the runner starts one fresh
+trial. A graded trial — pass or fail — is never repeated, so the retry cannot shop for
+a better result. A rollout still ungraded after the fresh trial counts against the
+budget and is never a zero for the harness: adoption is compared on the tasks graded
+for both parent and child.
 
 ## Running Terminal-Bench on a restricted network
 
@@ -96,7 +99,7 @@ These were the facts on the pilot machine; the mitigation changes no task file.
 | All 89 prebuilt images are amd64-only. | Rosetta emulation in Docker Desktop (≈ 1.8× CPU on a pure-Python loop). |
 | Docker Hub returns 429 to anonymous pulls; the limit is shared per IP. | `prepull.py` pulls through `docker.1ms.run` and tags the official name. Do not run large registry censuses — manifest requests count as pulls. |
 | Container egress to GitHub is reset intermittently; the host has a proxy. | A per-job Harbor config (`harbor_config.yaml`, written by `prepare.py --proxy`) gives task containers the host proxy. Package mirrors stay direct: `NO_PROXY` entries are plain domain suffixes, the form apt and curl both honour — `*.debian.org` is silently ignored by apt. |
-| Every test script bootstraps `uv` from astral.sh at verify time. | Every agent repeats that bootstrap with retries after it finishes (`prepare_verifier`). |
+| Every test script bootstraps `uv` from astral.sh at verify time, and the download is not retried by the script. | Every agent repeats that bootstrap with retries after it finishes (`prepare_verifier`); a trial whose verifier still could not run is ungraded and gets one fresh trial (`runner.py`). |
 
 The proxy settings live only in the workspace's `harbor_config.yaml`; nothing in the
 user's Docker or system settings is touched.
@@ -109,6 +112,7 @@ user's Docker or system settings is touched.
 <run_dir>/infra-failure.txt    present only when the verifier could not run
 <run_dir>/harbor/trial/<task>__*/agent/trajectory.md   the agent's full transcript
 <run_dir>/harbor/trial/<task>__*/verifier/test-stdout.txt
+<run_dir>/harbor-2/            the fresh trial, when the first was ungraded (the first stays on disk)
 <run_dir>/harbor.log           Harbor's own stdout and stderr
 <run_dir>/runner.log          the adapter's own stdout and stderr, kept by nanoRSI
 ```
