@@ -1,19 +1,19 @@
 """Build a nanoRSI workspace on Terminal-Bench 2.0 (89 tasks, Harbor format).
 
     python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health.json
-    python examples/benchmarks/terminal_bench/prepare.py ./tb-nano --model MODEL \\
+    python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-nano --model MODEL \\
         --base-url https://HOST/v1 --api-key-file ~/.nanorsi/keys/provider.key
 
 `draw-splits` runs once per machine class. From the tasks whose reference solution
 passes there (health.json, from health.py) it draws train / val / test with a seeded,
-category-stratified order; every other task of the benchmark becomes the holdout split.
-`prepare` downloads the task set once per machine, writes the task manifest with that
-fixed split, copies the seed harness and writes the Harbor config. The loop only ever
-reads train and val.
+category-stratified order; the healthy tasks left over become the holdout split and the
+tasks the health check rejected are listed, never drawn. `prepare` downloads the task
+set once per machine, writes the task manifest with that fixed split, copies the seed
+harness and writes the Harbor config. The loop only ever reads train and val.
 
 Profiles: `nano` scores 12 held-out tasks (a complete run in about two hours on one
-laptop); `holdout` shares the train and val split and scores the 63 tasks the loop never
-touched — evaluate an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
+laptop); `holdout` shares the train and val split and scores the healthy tasks the loop
+never touched — evaluate an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
 from __future__ import annotations
 
 import argparse
@@ -64,10 +64,12 @@ def draw(health: dict, dataset: Path, seed: int, out: Path) -> dict:
                 pools[list(SIZES)[round_index % len(SIZES)]].append(ranked[round_index])
     splits = {split: pools[split][:size] for split, size in SIZES.items()}
     taken = set(sum(splits.values(), []))
-    splits["holdout"] = sorted(task.name for task in dataset.iterdir() if (task / "task.toml").is_file() and task.name not in taken)
+    healthy = {name for name, row in health.items() if row.get("reward") == 1.0 and (dataset / name / "task.toml").is_file()}
+    splits["holdout"] = sorted(healthy - taken)  # only tasks that can grade themselves; the rest are listed
     record = {"dataset": DATASET, "seed": seed,
               "rule": "healthy tasks only; category-stratified sha256 order; train, val, test cycling",
-              "health": {name: health[name] for split in SIZES for name in splits[split]}, "splits": splits}
+              "health": {name: health[name] for split in SIZES for name in splits[split]}, "splits": splits,
+              "rejected_by_health": {name: row for name, row in sorted(health.items()) if name not in healthy}}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     return record

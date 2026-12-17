@@ -53,7 +53,7 @@ python prepull.py ~/.cache/nanorsi/terminal-bench-2 $(python -c "import json;pri
 nanorsi doctor --workspace ./tb-nano --check-model
 nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
 
-# 5. The transfer test: score the frozen harness on the 63 tasks the loop never touched.
+# 5. The transfer test: score the frozen harness on the healthy tasks the loop never touched.
 python prepare.py prepare ./tb-holdout --profile holdout --model ... --base-url ... --api-key-file ...
 nanorsi eval --workspace ./tb-holdout --harness evolved=./tb-nano/harness.final --harness seed=./tb-nano/harness
 ```
@@ -74,7 +74,8 @@ train split, so the split is ours: among healthy tasks with an agent timeout of 
 900 s, `draw-splits` orders tasks by a seeded hash inside each category and deals them
 round-robin into train, val and test. `splits/nano.json` records the rule, the seed and
 the health row of every chosen task; it is committed, so a later run uses the same
-split. Everything not dealt is the holdout.
+split. The healthy tasks not dealt are the holdout; the tasks the health check rejected are
+listed in `rejected_by_health` and never scored.
 
 **The scoring is not separable from the run.** Terminal-Bench tests must execute inside
 the container the agent just used, so the runner reports the rollout and its score

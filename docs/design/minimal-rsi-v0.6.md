@@ -87,13 +87,15 @@ the split is ours and published:
 2. **Fixed draw.** Among healthy tasks with an agent timeout of at most 900 s,
    train / val / test are drawn by a seeded, category-stratified order
    (`prepare.py draw-splits`); the result is committed under `splits/`.
-3. **Holdout.** Every task outside train/val/test (63 of the 89) is a holdout the loop
-   never touches, scored afterwards with `nanorsi eval --harness evolved=DIR`.
+3. **Holdout.** Every healthy task outside train/val/test is a holdout the loop never
+   touches, scored afterwards with `nanorsi eval --harness evolved=DIR`. Tasks the health
+   check rejected are listed in the split file and never scored: their reference solution
+   fails on this machine, so they would read as a harness failure for every harness.
 
 | Profile | train | val | test | Cost on the pilot machine |
 | --- | ---: | ---: | ---: | --- |
 | `nano` | 8 | 6 | 12 | ≈ 2 h for a complete recursive run at 3 workers |
-| `holdout` | — | — | 63 | overnight; the transfer test |
+| `holdout` | — | — | the healthy remainder | about 1 h; the transfer test |
 
 ### Running Terminal-Bench on this network
 
@@ -137,6 +139,24 @@ prescribed a different mechanism, a periodic reminder in `policy.toml`, which wa
 adopted. That is the recursion operating as designed on a real model. It is a
 mechanism demonstration on a toy benchmark and is not evidence of anything.
 
+A dress rehearsal on three short Terminal-Bench tasks (one train, two validation, one
+test; two generations; the same code the study runs) showed three things the offline
+tests could not:
+
+- The whole lifecycle runs on the real benchmark: 12 rollouts, every one graded by its
+  task's own tests, 52 ledger events verified, 25 minutes at two workers on a loaded
+  machine.
+- **Single draws are noisy even at temperature 0.** The same seed harness passed
+  `log-summary-date-ranges` in two draws and failed it in a third. The failure was the
+  agent's, not the infrastructure's: it invented a reference date, ended with `done`
+  after seven steps while its own recount contradicted its output. A one-draw
+  validation split therefore measures luck as well as harness quality.
+- Given that failure, the improver quoted both mechanisms from the transcript and
+  prescribed two valid children; it also rewrote its own instructions to stop treating
+  "no quotable failure" as a dead end. Neither child could be adopted, because the
+  parent already passed every validation task: a child that fixes the failure it was
+  prescribed for earns no credit unless a validation task shows the same failure.
+
 ## 7. Open questions the study has to answer
 
 1. Does the evolved harness beat the seed on held-out Terminal-Bench tasks, and by how
@@ -146,3 +166,8 @@ mechanism demonstration on a toy benchmark and is not evidence of anything.
    the same model and tasks (the strawman check)?
 4. Where does the loop stall — and are stalls honest (no better child exists at this
    budget) or an artefact of single-draw validation?
+5. The evidence/selection split: with six validation tasks, a harness that fixes a
+   train failure is invisible unless validation fails the same way. Should the failed
+   train tasks be re-run under a child as a "fix confirmed" check, on top of a
+   non-regression test on validation? That trades a sharper signal for a stronger
+   pull toward the tasks the improver has already read.

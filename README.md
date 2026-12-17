@@ -102,7 +102,7 @@ nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && 
 
 Tasks enter the split only if their own reference solution passes on the machine that
 will run the study; train / val / test are then a seeded, category-stratified draw, and
-the 63 tasks the loop never touches are a holdout. The `nano` profile (8 / 6 / 12 tasks)
+the healthy tasks left over are a holdout the loop never touches. The `nano` profile (8 / 6 / 12 tasks)
 is a complete run in about two hours on one laptop; the measured costs are in the
 [design note](docs/design/minimal-rsi-v0.6.md).
 
