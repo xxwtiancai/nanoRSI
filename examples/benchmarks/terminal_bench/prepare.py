@@ -11,8 +11,9 @@ tasks the health check rejected are listed, never drawn. `prepare` downloads the
 set once per machine, writes the task manifest with that fixed split, copies the seed
 harness and writes the Harbor config. The loop only ever reads train and val.
 
-Profiles: `nano` scores 12 held-out tasks (a complete run in about two hours on one
-laptop); `holdout` shares the train and val split and scores the healthy tasks the loop
+Profiles: `nano` scores up to 12 held-out tasks (a complete run in about two hours on one
+laptop; the committed split has 10, because many categories hold fewer than three healthy
+tasks); `holdout` shares the train and val split and scores the healthy tasks the loop
 never touched — evaluate an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
 from __future__ import annotations
 

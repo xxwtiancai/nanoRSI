@@ -49,7 +49,7 @@ python prepare.py prepare ./tb-nano --model glm-5.3 \
   --proxy http://host.docker.internal:7897            # omit on an open network
 python prepull.py ~/.cache/nanorsi/terminal-bench-2 $(python -c "import json;print(' '.join(sum([v for k,v in json.load(open('splits/nano.json'))['splits'].items() if k!='holdout']],[])))")
 
-# 4. The loop. `nano` profile: 8 train / 6 val / 12 test ≈ 2 h on one laptop.
+# 4. The loop. `nano` profile: 8 train / 6 val / up to 12 test (10 in splits/nano.json) ≈ 2 h on one laptop.
 nanorsi doctor --workspace ./tb-nano --check-model
 nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
 

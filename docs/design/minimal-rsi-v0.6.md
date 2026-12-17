@@ -94,7 +94,7 @@ the split is ours and published:
 
 | Profile | train | val | test | Cost on the pilot machine |
 | --- | ---: | ---: | ---: | --- |
-| `nano` | 8 | 6 | 12 | ≈ 2 h for a complete recursive run at 3 workers |
+| `nano` | 8 | 6 | ≤ 12 (10 in the committed split) | ≈ 2 h for a complete recursive run at 3 workers |
 | `holdout` | — | — | the healthy remainder | about 1 h; the transfer test |
 
 ### Running Terminal-Bench on this network

@@ -93,7 +93,7 @@ nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && 
 ```
 
 只有自身参考解在运行机器上能通过的任务才进入划分；train / val / test 是带种子的、按类别分层的
-固定抽取；健康任务里剩下的那些是循环从未碰过的留出集。`nano` 档（8 / 6 / 12 个任务）在一台笔记本上
+固定抽取；健康任务里剩下的那些是循环从未碰过的留出集。`nano` 档（8 / 6 / 至多 12 个任务，已提交的划分是 8 / 6 / 10）在一台笔记本上
 约两小时跑完一轮；实测成本见[设计说明](docs/design/minimal-rsi-v0.6.md)。
 
 ## 结果
