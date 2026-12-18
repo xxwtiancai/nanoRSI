@@ -2,7 +2,9 @@ import json
 import shutil
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 from nanorsi import harness, tasks
 from nanorsi.config import ConfigError, load_config
@@ -165,6 +167,27 @@ class ReplyGrammarTests(unittest.TestCase):
         config = load_config(_workspace(self) / "nanorsi.toml")
         text, usage = Model(config.model, api_key="k", transport=transport).call([{"role": "user", "content": "hi"}])
         self.assertEqual((text, usage["input_tokens"], calls["n"]), ("OK", 3, 1))
+
+    def test_a_rate_limit_is_waited_out_and_a_client_error_is_not(self):
+        limited, waits = {"n": 0}, []
+
+        def transport(payload):
+            limited["n"] += 1
+            if limited["n"] <= 3:
+                raise urllib.error.HTTPError("https://api", 429, "Too Many Requests", {}, None)
+            return {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+
+        model = Model(load_config(_workspace(self) / "nanorsi.toml").model, api_key="k", transport=transport)
+        with mock.patch("nanorsi.model.time.sleep", side_effect=waits.append):
+            self.assertEqual(model.call([{"role": "user", "content": "hi"}])[0], "OK")
+        self.assertEqual((limited["n"], waits), (4, [6, 12, 24]))
+
+        def refusing(payload):
+            raise urllib.error.HTTPError("https://api", 401, "Unauthorized", {}, None)
+
+        with mock.patch("nanorsi.model.time.sleep") as sleep, self.assertRaisesRegex(ModelError, "HTTP 401"):
+            Model(model.config, api_key="k", transport=refusing).call([{"role": "user", "content": "hi"}])
+        self.assertFalse(sleep.called)
 
     def test_ask_files_the_whole_exchange_including_an_invalid_first_reply(self):
         def scripted(*replies: str):

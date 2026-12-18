@@ -52,7 +52,9 @@ class Model:
         with urllib.request.urlopen(request, timeout=self.config.timeout_s) as response:
             return json.loads(response.read().decode("utf-8"))
 
-    def call(self, messages: list[dict], *, max_tokens: int | None = None, retries: int = 3) -> tuple[str, dict]:
+    def call(self, messages: list[dict], *, max_tokens: int | None = None, retries: int = 5) -> tuple[str, dict]:
+        """One chat completion. Rate limits and server faults are waited out for up to three minutes
+        in total: a rollout that dies at step two of a long task is worth more than a fast failure."""
         payload = {"model": self.config.model, "messages": messages,
                    "thinking": {"type": self.config.thinking}, "temperature": self.config.temperature,
                    "max_tokens": max_tokens or self.config.max_tokens}
@@ -75,7 +77,7 @@ class Model:
             except ModelError as error:
                 last = error
             if attempt < retries:
-                time.sleep(min(60, 4 * 2 ** attempt))
+                time.sleep(min(90, 6 * 2 ** attempt))
         raise last
 
 
