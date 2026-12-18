@@ -11,11 +11,11 @@ tasks the health check rejected are listed, never drawn. `prepare` downloads the
 set once per machine, writes the task manifest with that fixed split, copies the seed
 harness and writes the Harbor config. The loop only ever reads train and val.
 
-Profiles. `mini` (default) is the quick run: the four committed train tasks and the four
-committed validation tasks on which the seed harness did not pass every time in the v0.6
-study, the first six test tasks in the committed order, two generations — the whole loop on a
-real benchmark in about two hours on one laptop (48 rollouts at the six minutes the study
-measured for each, three at a time). `nano` is the study profile: the whole
+Profiles. `mini` (default) is the quick run: the two fastest committed train tasks and the two
+fastest committed validation tasks among those the loop's harnesses failed in at least a third
+of their draws in the v0.6 study, the first four test tasks in the committed order, two
+generations — 26 rollouts of about five minutes each, three at a time: the whole loop on a real
+benchmark in roughly an hour and a half on one laptop. `nano` is the study profile: the whole
 committed split, three generations, measured at 3.3 hours alone with three workers. `holdout`
 shares the train and val split and scores the healthy tasks the loop never touched — evaluate
 an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
@@ -37,11 +37,12 @@ import seed_uv
 HERE = Path(__file__).resolve().parent
 DATASET = "terminal-bench/terminal-bench-2"
 SIZES = {"train": 8, "val": 6, "test": 12}
-QUICK = {  # chosen from the study's train and validation outcomes only; the test tasks are the first six, unlooked-at
-    "train": ["regex-log", "db-wal-recovery", "sparql-university", "model-extraction-relu-logits"],
-    "val": ["overfull-hbox", "query-optimize", "git-multibranch", "password-recovery"],
+QUICK = {  # chosen from the study's train and validation outcomes and rollout times only; test tasks are the first four, unlooked-at
+    "train": ["sparql-university", "regex-log"],
+    "val": ["password-recovery", "git-multibranch"],
 }
-SETTINGS = {"mini": (2, 60, 12), "nano": (3, 120, 20), "holdout": (3, 120, 20)}  # generations, max rollouts, max improver calls
+QUICK_TEST = 4
+SETTINGS = {"mini": (2, 40, 12), "nano": (3, 120, 20), "holdout": (3, 120, 20)}  # generations, max rollouts, max improver calls
 GOAL = ("Make the terminal agent pass more Terminal-Bench tasks: finish tasks completely, "
         "follow every stated requirement and verify the result before finishing")
 
@@ -90,7 +91,7 @@ def draw(health: dict, dataset: Path, seed: int, out: Path) -> dict:
 def profile_splits(profile: str, splits: dict[str, list[str]]) -> dict[str, list[str]]:
     """The tasks a profile runs: train, val, test. `mini` is defined on the committed split."""
     if profile == "mini":
-        chosen = {**QUICK, "test": splits["test"][:6]}
+        chosen = {**QUICK, "test": splits["test"][:QUICK_TEST]}
         unknown = [name for split in ("train", "val") for name in chosen[split] if name not in splits[split]]
         if unknown:
             raise SystemExit(f"profile mini needs the committed split; {', '.join(unknown)} is not in it")
@@ -180,7 +181,7 @@ def main() -> int:
     build.add_argument("--generations", type=int, help="default: 2 for mini, 3 otherwise")
     build.add_argument("--workers", type=int, default=3)
     build.add_argument("--runner-timeout-s", type=int, default=3000)  # agent 900 + verifier 900 + setup, with margin
-    build.add_argument("--max-rollouts", type=int, help="default: 60 for mini, 120 otherwise")
+    build.add_argument("--max-rollouts", type=int, help="default: 40 for mini, 120 otherwise")
     build.add_argument("--max-improver-calls", type=int, help="default: 12 for mini, 20 otherwise")
     build.add_argument("--proxy", default="", help="proxy for task containers on this machine, e.g. http://host.docker.internal:7897")
     args = parser.parse_args()

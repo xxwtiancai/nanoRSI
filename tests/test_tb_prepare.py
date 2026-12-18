@@ -1,6 +1,6 @@
 """The Terminal-Bench profiles choose their tasks without looking at a test result: the quick
 profile is the committed train and validation tasks the seed harness failed in the study plus
-the first six committed test tasks; the study profile is the committed split as it is. The uv
+the first four committed test tasks; the study profile is the committed split as it is. The uv
 cache reads the versions the task test scripts pin and writes what their installer would."""
 import hashlib
 import importlib.util
@@ -27,10 +27,10 @@ COMMITTED = json.loads((BENCHMARK / "splits" / "nano.json").read_text(encoding="
 class TerminalBenchProfiles(unittest.TestCase):
     def test_the_quick_profile_is_drawn_from_the_committed_train_and_validation_tasks(self):
         chosen = prepare.profile_splits("mini", COMMITTED)
-        self.assertEqual((len(chosen["train"]), len(chosen["val"]), len(chosen["test"])), (4, 4, 6))
+        self.assertEqual((len(chosen["train"]), len(chosen["val"]), len(chosen["test"])), (2, 2, 4))
         for split in ("train", "val"):
             self.assertTrue(set(chosen[split]) <= set(COMMITTED[split]), split)
-        self.assertEqual(chosen["test"], COMMITTED["test"][:6])
+        self.assertEqual(chosen["test"], COMMITTED["test"][:4])
 
     def test_the_study_and_holdout_profiles_are_the_committed_split(self):
         whole = prepare.profile_splits("nano", COMMITTED)
