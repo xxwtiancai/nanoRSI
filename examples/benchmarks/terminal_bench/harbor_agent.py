@@ -92,28 +92,30 @@ def note_the_host(awake: Awake, logs_dir: Path) -> None:
 class HarborShell:
     """The task container, seen from the worker thread the synchronous agent loop runs on."""
 
-    def __init__(self, environment: BaseEnvironment, loop: asyncio.AbstractEventLoop, trace: Path):
-        self.environment, self.loop, self.trace = environment, loop, trace
+    def __init__(self, environment: BaseEnvironment, loop: asyncio.AbstractEventLoop, trace: Path, deadline: float):
+        self.environment, self.loop, self.trace, self.deadline = environment, loop, trace, deadline
         self.awake = Awake()
 
     def exec(self, command: str, timeout_s: int, cwd=None, env=None) -> tuple[int, str]:
+        """One command. It ends by the agent's deadline even if it started just before: the loop then sees the budget
+        spent and ends the rollout on its own record, instead of Harbor ending the trial mid-turn with none."""
         self._check_the_host()
         _note(self.trace, f"command: {command[:200]!r}")
-        tick = time.monotonic()
-        coroutine = self.environment.exec(bounded(command, timeout_s), cwd=cwd, env=env, timeout_sec=int(timeout_s) + 60)
+        tick, timeout_s = time.monotonic(), int(min(timeout_s, max(1, self.deadline - time.monotonic())))
+        coroutine = self.environment.exec(bounded(command, timeout_s), cwd=cwd, env=env, timeout_sec=timeout_s + 60)
         try:
-            outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=int(timeout_s) + 120)
+            outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=timeout_s + 120)
         except TimeoutError:  # not even Harbor's own timeout came back: end the step, not the rollout
-            return 124, f"the container did not answer within {int(timeout_s) + 120} s"
+            return 124, f"the container did not answer within {timeout_s + 120} s"
         except RuntimeError as error:  # Harbor raises where a shell would return: a slow command must not end the rollout
             if "timed out" not in str(error):
                 raise
-            return 124, f"command timed out after {int(timeout_s)}s"
+            return 124, f"command timed out after {timeout_s}s"
         finally:
             _note(self.trace, f"command ended after {time.monotonic() - tick:.0f} s")
         self._check_the_host()
         output = (outcome.stdout or "") + (outcome.stderr or "")
-        return outcome.return_code, output if output.strip() or outcome.return_code != 124 else f"command timed out after {int(timeout_s)}s"
+        return outcome.return_code, output if output.strip() or outcome.return_code != 124 else f"command timed out after {timeout_s}s"
 
     def _check_the_host(self) -> None:
         """A laptop that sleeps freezes the container and the agent's clocks with it: what follows is not a
@@ -154,11 +156,11 @@ class NanoAgent(InstalledNothing):
             _write(self.logs_dir, {"finished": False, "error": UPLOAD_TIMED_OUT})
             raise RuntimeError(UPLOAD_TIMED_OUT) from None
         budget = float(os.environ.get("NANORSI_AGENT_TIMEOUT", self._config.runner.timeout_s))
-        started, loop = time.time(), asyncio.get_running_loop()
+        started, loop, tick = time.time(), asyncio.get_running_loop(), time.monotonic()
         trace = self.logs_dir / TRACE_FILE
         _note(trace, f"rollout starts; agent budget {budget:.0f} s")
-        shell = HarborShell(environment, loop, trace)
-        model = TracedModel(self.model, trace, time.monotonic() + budget)
+        shell = HarborShell(environment, loop, trace, tick + budget)
+        model = TracedModel(self.model, trace, tick + budget + 5)  # just past the budget: the loop then counts the cut as time spent
         work = functools.partial(agent.run_agent, model, instruction, tree, shell, harness_dir=HARNESS_DIR,
                                  policy=harness.policy(tree), time_budget_s=budget)
         try:

@@ -93,8 +93,10 @@ def run_agent(model, instruction: str, tree: dict, shell, *, harness_dir: str, p
             if state != "running":
                 break
     except ModelError as failure:
-        state = "model_error"
-        loop.steps.append(("[MODEL ERROR]", str(failure), 0.0))
+        # a call cut by the time the caller had left ends the rollout as the budget, not as a fault of the endpoint
+        state = "timeout" if time_budget_s and time.monotonic() - started > time_budget_s else "model_error"
+        if state == "model_error":
+            loop.steps.append(("[MODEL ERROR]", str(failure), 0.0))
     state = "limited" if state == "running" else state
     error = {"timeout": "time budget reached", "limited": f"max_steps {policy['max_steps']} reached",
              "model_error": MODEL_FAILED}.get(state, "")

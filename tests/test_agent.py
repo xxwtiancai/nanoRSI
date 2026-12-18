@@ -1,11 +1,12 @@
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from nanorsi import agent, harness
 from nanorsi.config import load_config
-from nanorsi.model import Model
+from nanorsi.model import Model, ModelError
 from nanorsi.runner import LocalShell
 from nanorsi.templates import render
 
@@ -65,6 +66,20 @@ class AgentTests(unittest.TestCase):
         self.assertIn("cannot read missing.txt", result.trajectory)
         self.assertIn("exactly one fenced block", result.trajectory)
         self.assertEqual((cwd / "a.txt").read_text(), "x\nx\n")
+
+    def test_a_model_failure_past_the_time_budget_is_the_budget_not_a_fault(self):
+        """A call cut by the time the caller has left ends the rollout as `time budget reached`, like any other
+        turn that overruns: scored on the container, not left ungraded as an endpoint failure."""
+        class Cut:
+            def call(self, messages):
+                time.sleep(0.05)
+                raise ModelError("time budget reached while waiting for the model")
+
+        run = lambda budget: agent.run_agent(Cut(), "say hello", {"systemprompt.md": "Be brief.\n"}, LocalShell(_sandbox(self)),
+                                             harness_dir="harness", policy=POLICY, time_budget_s=budget)
+        spent, fault = run(0.01), run(30)
+        self.assertEqual((spent.error, spent.finished, spent.steps), ("time budget reached", False, 0))
+        self.assertEqual((fault.error, fault.steps), (agent.MODEL_FAILED, 1))
 
     def test_verify_before_done_nudges_once(self):
         cwd = _sandbox(self)
