@@ -57,6 +57,19 @@ def _write(logs_dir: Path, result: dict) -> None:
     (logs_dir / RESULT_FILE).write_text(json.dumps(result), encoding="utf-8")
 
 
+_TMUX_INSTALL = (
+    "if ! tmux -V >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive;"
+    " for i in 1 2 3 4 5; do apt-get update && apt-get install -y --no-install-recommends tmux && break; sleep 5; done; fi; true"
+)
+
+
+async def prepare_tmux(environment: BaseEnvironment) -> None:
+    """Harbor's Terminus-2 installs tmux itself, inside a two-minute budget per attempt. Under Rosetta on a
+    loaded machine the install does not finish in it and the trial dies before the agent starts; installed
+    here first, with retries, it is found ready."""
+    await environment.exec(command=_TMUX_INSTALL, user="root", timeout_sec=900)
+
+
 def _note(trace: Path, line: str) -> None:
     """One line in the trial's trace: what the rollout was doing, and when."""
     with trace.open("a", encoding="utf-8") as handle:
@@ -194,11 +207,16 @@ class PreparedOracle(InstalledNothing):
 
 
 class PreparedTerminus2(Terminus2):
-    """Harbor's own baseline agent, unchanged, plus the verifier bootstrap — the reference line."""
+    """Harbor's own baseline agent, unchanged, plus what this machine needs around it: tmux installed
+    before Harbor's own setup, and the verifier bootstrap after — the reference line."""
 
     @staticmethod
     def name() -> str:
         return "terminus-2"
+
+    async def setup(self, environment: BaseEnvironment) -> None:
+        await prepare_tmux(environment)
+        await super().setup(environment)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         awake = Awake()
