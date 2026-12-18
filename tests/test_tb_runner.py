@@ -19,7 +19,8 @@ spec.loader.exec_module(runner)
 
 
 def _trial(jobs: Path, reward, verifier_output: str, agent: dict | None = None) -> None:
-    """What Harbor leaves behind: result.json plus the verifier's own output and the agent's own result."""
+    """What Harbor leaves behind: result.json plus the verifier's own output and the agent's own result
+    (every trial whose agent ran leaves one)."""
     root = jobs / "trial" / "task__id"
     (root / "verifier").mkdir(parents=True)
     (root / "agent").mkdir()
@@ -27,8 +28,7 @@ def _trial(jobs: Path, reward, verifier_output: str, agent: dict | None = None) 
     (root / "result.json").write_text(json.dumps({"verifier_result": verifier}), encoding="utf-8")
     (root / "verifier" / "test-stdout.txt").write_text(verifier_output, encoding="utf-8")
     (root / "agent" / "trajectory.md").write_text("trajectory", encoding="utf-8")
-    if agent is not None:
-        (root / "agent" / "nano-result.json").write_text(json.dumps(agent), encoding="utf-8")
+    (root / "agent" / "nano-result.json").write_text(json.dumps(agent or {"finished": True, "steps": 3}), encoding="utf-8")
 
 
 class TerminalBenchRunnerTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class TerminalBenchRunnerTests(unittest.TestCase):
             def harbor(jobs: Path, env: dict, task_dir: str, budget: int) -> str:
                 calls.append(jobs.name)
                 attempt = attempts[len(calls) - 1]
-                _trial(jobs, *attempt[:2], agent=attempt[2] if len(attempt) > 2 else None)
+                _trial(jobs, *attempt[:2], agent=attempt[2] if len(attempt) > 2 else None)  # None: an agent that ran
                 return ""
 
             with mock.patch.dict(os.environ, {"NANORSI_REQUEST": str(request)}), mock.patch.object(runner, "_harbor", harbor):
@@ -80,6 +80,15 @@ class TerminalBenchRunnerTests(unittest.TestCase):
     def test_two_infra_flakes_leave_the_rollout_ungraded(self):
         score, calls, marker = self._run([(None, DOWNLOAD_FAILED), (None, "uvx: command not found")])
         self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, "uvx: command not found"))
+
+    def test_a_rollout_that_took_no_step_is_not_a_score(self):
+        """Zero steps and no `done` means the agent never acted — the endpoint, the container or the upload failed.
+        Harbor still runs the verifier, and its zero would go against a harness that never ran."""
+        silent = {"finished": False, "steps": 0, "error": "Agent execution timed out after 900.0 seconds"}
+        score, calls, marker = self._run([(0.0, "tests ran", silent), (0.0, "tests ran")])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor", "harbor-2"], 0, None))  # a real zero after a real retry stands
+        score, calls, marker = self._run([(0.0, "tests ran", silent), (0.0, "tests ran", silent)])
+        self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, runner.NO_STEP))
 
     def test_a_trial_frozen_by_a_sleeping_host_is_not_a_score(self):
         """Harbor still runs the verifier on the container the agent left; a zero from a frozen trial is not a measurement."""
