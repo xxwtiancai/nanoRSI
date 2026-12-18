@@ -26,7 +26,7 @@ from harbor.models.agent.context import AgentContext
 
 from nanorsi import __version__, agent, harness
 
-from runner import bounded
+from runner import Awake, HOST_SLEPT, HostSlept, bounded
 from nanorsi.config import load_config
 from nanorsi.model import Model
 
@@ -52,8 +52,10 @@ class HarborShell:
 
     def __init__(self, environment: BaseEnvironment, loop: asyncio.AbstractEventLoop):
         self.environment, self.loop = environment, loop
+        self.awake = Awake()
 
     def exec(self, command: str, timeout_s: int, cwd=None, env=None) -> tuple[int, str]:
+        self._check_the_host()
         coroutine = self.environment.exec(bounded(command, timeout_s), cwd=cwd, env=env, timeout_sec=int(timeout_s) + 60)
         try:
             outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
@@ -61,8 +63,16 @@ class HarborShell:
             if "timed out" not in str(error):
                 raise
             return 124, f"command timed out after {int(timeout_s)}s"
+        self._check_the_host()
         output = (outcome.stdout or "") + (outcome.stderr or "")
         return outcome.return_code, output if output.strip() or outcome.return_code != 124 else f"command timed out after {int(timeout_s)}s"
+
+    def _check_the_host(self) -> None:
+        """A laptop that sleeps freezes the container and the agent's clocks with it: what follows is not a
+        measurement of the harness, so the trial ends as an infrastructure failure instead of a score."""
+        gap = self.awake.gap()
+        if gap > 30:
+            raise HostSlept(f"{HOST_SLEPT} ({gap:.0f} s)")
 
 
 class InstalledNothing(BaseAgent):
@@ -95,7 +105,11 @@ class NanoAgent(InstalledNothing):
         loop = asyncio.get_running_loop()
         work = functools.partial(agent.run_agent, self.model, instruction, tree, HarborShell(environment, loop),
                                  harness_dir=HARNESS_DIR, policy=harness.policy(tree), time_budget_s=budget)
-        result = await loop.run_in_executor(None, work)
+        try:
+            result = await loop.run_in_executor(None, work)
+        except HostSlept as error:  # filed where the runner's infra check reads, then left for Harbor to record
+            _write(self.logs_dir, {"finished": False, "steps": 0, "seconds": 0.0, "usage": {}, "error": str(error)})
+            raise
         (self.logs_dir / "trajectory.md").write_text(result.trajectory, encoding="utf-8")
         _write(self.logs_dir, {"finished": result.finished, "steps": result.steps, "seconds": round(result.seconds, 1),
                                "usage": result.usage, "error": result.error})
@@ -128,5 +142,9 @@ class PreparedTerminus2(Terminus2):
         return "terminus-2"
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        awake = Awake()
         await super().run(instruction, environment, context)
+        gap = awake.gap()  # nothing of ours runs inside the reference agent: its whole run is checked at the end
+        if gap > 30:
+            _write(self.logs_dir, {"finished": False, "error": f"{HOST_SLEPT} ({gap:.0f} s)"})
         await prepare_verifier(environment)

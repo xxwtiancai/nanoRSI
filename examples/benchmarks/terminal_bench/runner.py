@@ -4,8 +4,9 @@ Protocol: NANORSI_REQUEST {task, harness_dir, output_dir, label} -> one Harbor t
 `NanoAgent` on that task under that harness -> NANORSI_RESULT, plus `score.json` fused
 from Harbor's own verifier. Run and scoring cannot be split here: the tests must execute
 in the container the agent just used. A trial whose verifier could not run for
-infrastructure reasons is left ungraded — it is never scored zero — and gets one fresh
-trial. A graded trial is never repeated, so the retry cannot shop for a better result.
+infrastructure reasons, or whose host went to sleep while the agent worked, is left
+ungraded — it is never scored zero — and gets one fresh trial. A graded trial is never
+repeated, so the retry cannot shop for a better result.
 
 The workspace is the current directory (nanoRSI runs the command there)."""
 from __future__ import annotations
@@ -22,7 +23,9 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[2] / "src"  # the nanorsi package, for the Harbor process
 RESULT_FILE = "nano-result.json"
 ATTEMPTS = 2
+HOST_SLEPT = "host slept during the trial"
 INFRA_MARKERS = (
+    HOST_SLEPT,
     "failed to download https://github.com/astral-sh/uv",
     "failed to download https://astral.sh/uv",
     "uvx: command not found",
@@ -38,14 +41,29 @@ def bounded(command: str, timeout_s: int) -> str:
     return f"timeout -k 5 {int(timeout_s)} bash -c {shlex.quote(command)}"
 
 
+class HostSlept(RuntimeError):
+    pass
+
+
+class Awake:
+    """Wall clock minus monotonic clock. The two agree while the machine runs; the monotonic clock does not
+    tick while it is asleep, so a sleep between two calls to `gap()` shows as a jump of that size."""
+
+    def __init__(self):
+        self.offset = time.time() - time.monotonic()
+
+    def gap(self) -> float:
+        return (time.time() - time.monotonic()) - self.offset
+
+
 def trial_root(jobs: Path) -> Path | None:
     results = sorted(jobs.glob("*/*/result.json"))  # <jobs>/trial/<task>__<id>/result.json
     return results[0].parent if results else None
 
 
 def infra_failure(trial: Path) -> str:
-    """The marker that shows the verifier itself could not run, or an empty string."""
-    for name in ("verifier/test-stdout.txt", "agent/oracle.txt"):
+    """The marker that shows the verifier itself could not run or the host slept mid-trial, or an empty string."""
+    for name in ("verifier/test-stdout.txt", "agent/oracle.txt", f"agent/{RESULT_FILE}"):
         path = trial / name
         if path.is_file():
             text = path.read_text(encoding="utf-8", errors="replace")
