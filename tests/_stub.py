@@ -17,8 +17,9 @@ MEMORY = f"# Memory\n\n- {MARKER}: when you know what to do, do it and verify be
 
 
 class StubTransport:
-    def __init__(self, *, memorise=False, families=("no_solving", "skipped_check")):
+    def __init__(self, *, memorise=False, families=("no_solving", "skipped_check"), broken_first=False):
         self.memorise = memorise
+        self.broken_first = broken_first  # the first prescription names three files: more than a child may edit
         self.families = families
         self.prescriptions = 0
         self.calls: list[tuple[str, str]] = []  # (role, detail)
@@ -66,6 +67,10 @@ class StubTransport:
         context = messages[-1]["content"]
         self.prescriptions += 1
         self.calls.append(("prescribe", ""))
+        if self.broken_first and self.prescriptions == 1:
+            blocks = "".join("```markdown\n# " + name + "\n\n- a line\n```\n" for name in ("Memory", "Tool guidance", "Guardrails"))
+            return ('{"family": "no_solving", "hypothesis": "if three files change, val passes rise", "expected": "x", '
+                    '"files": ["memory.md", "tool_guidance.md", "guardrails.md"]}\n' + blocks)
         if MARKER not in context:
             body = MEMORY.replace("verify before finishing.", f"verify before finishing. Task wordcount is one of them.") if self.memorise else MEMORY
             return ('{"family": "no_solving", "hypothesis": "if memory names the cue, val passes rise because the agent verifies", '

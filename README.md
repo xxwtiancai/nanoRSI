@@ -138,8 +138,8 @@ a model's opinion cannot be the selection signal ([v0.5](examples/results/harnes
   the freeze.
 
 A stall is a result: it means no child beat the re-measured parent. A tied score is a
-rejection. An edit that names a task, breaks validation or changes nothing is recorded
-and never evaluated.
+rejection. An edit that names a task, breaks validation or changes nothing is sent back
+to the model once, then recorded and never evaluated.
 
 ## Honesty rules
 
@@ -148,7 +148,9 @@ claim that general recursive self-improvement is solved, that gains are guarante
 that returns accelerate. Validation scores drive selection and are the only scores the
 improver sees. Budgets, failed calls and unknown costs stay visible. The agent loop is
 fixed code: the improver changes text and policy, and nothing the model writes is
-executed by the loop.
+executed by the loop. When the fixed code itself turns out to be the problem, that is
+reported as a finding and fixed in the open, not left for the improver to paper over
+with instructions.
 
 ## License
 

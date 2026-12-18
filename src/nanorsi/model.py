@@ -110,21 +110,28 @@ def parse_reply(text: str) -> tuple[dict, list[str]]:
 
 
 def ask(model: Model, system: str, user: str, *, max_tokens: int | None = None,
-        keep: Path | None = None) -> tuple[dict, list[str], dict]:
-    """One improver call with a single structured retry on an unparseable reply. `keep` files the whole exchange."""
+        keep: Path | None = None, check=None) -> tuple[dict, list[str], dict]:
+    """One improver call with a single structured retry on a reply that cannot be used: unparseable, or
+    rejected by `check(header, bodies)` with a ModelError. `keep` files the whole exchange."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     transcript = [f"# SYSTEM\n\n{system}\n\n# USER\n\n{user}"]
     text, usage = model.call(messages, max_tokens=max_tokens)
     try:
-        header, bodies = parse_reply(text)
-    except ModelError as error:
-        transcript.append(f"# REPLY, INVALID ({error})\n\n{text}")
-        messages += [{"role": "assistant", "content": text},
-                     {"role": "user", "content": f"INVALID REPLY ({error}). Answer again: exactly one JSON "
-                                                 "header line first, then any fenced bodies."}]
-        text, more = model.call(messages, max_tokens=max_tokens)
-        usage = {k: usage.get(k, 0) + more.get(k, 0) for k in ("calls", "input_tokens", "output_tokens")}
-        header, bodies = parse_reply(text)
+        for retry in (False, True):
+            try:
+                header, bodies = parse_reply(text)
+                if check is not None:
+                    check(header, bodies)
+                break
+            except ModelError as error:
+                if retry:
+                    raise
+                transcript.append(f"# REPLY, INVALID ({error})\n\n{text}")
+                messages += [{"role": "assistant", "content": text},
+                             {"role": "user", "content": f"INVALID REPLY ({error}). Answer again: exactly one JSON "
+                                                         "header line first, then any fenced bodies."}]
+                text, more = model.call(messages, max_tokens=max_tokens)
+                usage = {k: usage.get(k, 0) + more.get(k, 0) for k in ("calls", "input_tokens", "output_tokens")}
     finally:
         if keep is not None:
             keep.parent.mkdir(parents=True, exist_ok=True)

@@ -1,12 +1,16 @@
 """The built-in terminal agent: the "self" the loop improves.
 
 One JSON action line per turn, fenced bodies for file content — the reply grammar the
-whole package uses. The loop itself is fixed code; its knobs are `policy.toml` and its
-knowledge is the harness text, so every improvement is a readable diff. A shell is any
-object with `exec(command, timeout_s) -> (returncode, output)`, which lets the same
-loop run on a local directory or inside a benchmark sandbox."""
+whole package uses. What models do when they slip is tolerated rather than wasted (see
+`parse_action`); a rejected reply is never echoed back, so one lapse does not teach the
+next. The loop itself is fixed code; its knobs are `policy.toml` and its knowledge is
+the harness text, so every improvement is a readable diff. A shell is any object with
+`exec(command, timeout_s) -> (returncode, output)`, which lets the same loop run on a
+local directory or inside a benchmark sandbox."""
 from __future__ import annotations
 
+import json
+import re
 import secrets
 import shlex
 import time
@@ -14,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from . import harness
-from .model import ModelError, parse_reply
+from .model import ModelError
 
 TOOLS = (
     "You act through one JSON action per turn. The first line of every reply MUST be exactly one JSON object:\n"
@@ -29,6 +33,12 @@ VERIFY_NUDGE = ("Before you finish: re-read the task statement, check the worksp
                 "with a concrete command, fix anything missing, then say done again.")
 LOOP_NUDGE = "You repeated the same action with the same result. Change approach."
 _DONE = object()
+_DISCARDED = "[invalid reply discarded]"
+_NATIVE = re.compile(r"<tool_call>\s*bash\b[^:\n>]*[:>]\s*(.*?)</arg_value>", re.S)  # a model's own tool-call syntax
+_NATIVE_PATH = re.compile(r"<tool_call>\s*(read|write|edit)\b[^:\n>]*[:>][ \t]*([^\s{}\x22\x27]*)")
+_LOOSE = re.compile(r'^\s*\{\s*"tool"\s*:\s*"(\w+)"\s*,\s*"cmd"\s*:\s*"(.*?)"\s*\}\s*$', re.S)  # a command typed with unescaped quotes
+_UNESCAPE = re.compile(r'\\(["\\])')  # of the JSON escapes, honour only \" and \\ ; the shell reads the rest as typed
+_FENCED = re.compile(r"```[a-zA-Z0-9_.-]*\n(.*?)```", re.S)
 
 
 @dataclass
@@ -55,7 +65,7 @@ class _Loop:
         for key in self.usage:
             self.usage[key] += spent.get(key, 0)
         try:
-            head, bodies = parse_reply(text)
+            head, bodies = parse_action(text)
         except ModelError as failure:
             _append(self, text, f"INVALID REPLY ({failure}). Answer again: one JSON action line first.", 0.0)
             return "running"
@@ -91,9 +101,66 @@ def run_agent(model, instruction: str, tree: dict, shell, *, harness_dir: str, p
                        time.monotonic() - started)
 
 
+def parse_action(text: str) -> tuple[dict, list[str]]:
+    """(action, fenced bodies). The JSON object is taken from wherever the model put it, real newlines
+    inside strings are kept, a shell command whose quotes the model did not escape is read as typed,
+    `write` may carry its content in a `content` field, and `<tool_call>bash(bash): …</arg_value>` is
+    understood too. In the first Terminal-Bench study a third of all replies failed the strict grammar."""
+    text = text.replace("<|assistant|>", "\n")
+    try:
+        head = _object(text)
+    except ModelError:
+        head = _native(text)
+    bodies = _FENCED.findall(text)
+    if head.get("tool") == "write" and not bodies and isinstance(head.get("content"), str):
+        bodies = [head["content"]]
+    return head, bodies
+
+
+_OPENS = re.compile(r'\{\s*"')
+_CLOSE = re.compile(r"\}[ \t]*(?=$|</arg_value>)", re.M)
+
+
+def _object(text: str) -> dict:
+    """The first object with a tool, wherever the model put it and across the real newlines it left
+    inside a string. Strict JSON is tried over every extent first; only then is a command repaired
+    whose inner quotes or backslashes the model did not escape — longest extent first, and only to a
+    brace that closes a line, so a brace inside the command never truncates or extends it."""
+    opens = [found.start() for found in _OPENS.finditer(text)]
+    strict = [(start, end) for start in opens for end in (index for index, char in enumerate(text) if char == "}" and index > start)]
+    for start, end in strict:
+        try:
+            head = json.loads(text[start:end + 1], strict=False)
+        except ValueError:
+            continue
+        if isinstance(head, dict) and "tool" in head:
+            return head
+    for start, end in reversed([(start, found.start()) for start in opens for found in _CLOSE.finditer(text, start)]):
+        found = _LOOSE.match(text[start:end + 1])
+        if found:
+            return {"tool": found.group(1), "cmd": _UNESCAPE.sub(r"\1", found.group(2))}
+    raise ModelError("reply has no JSON action")
+
+
+def _native(text: str) -> dict:
+    """`<tool_call>bash(bash): ls -la</arg_value>`; a file tool names its path the same way."""
+    call, line = _NATIVE.search(text), _NATIVE_PATH.search(text)
+    if call:
+        return {"tool": "bash", "cmd": call.group(1).strip()}
+    path = line.group(2).strip() if line else ""
+    if path:
+        return {"tool": line.group(1), "path": path}
+    raise ModelError("reply has no JSON action")
+
+
+def _shown(action: str, observation: str) -> str:
+    """What the model sees again of a turn: a rejected reply is kept for the record, not for the model."""
+    return _DISCARDED if observation.startswith("INVALID REPLY") else action
+
+
 def _append(loop: _Loop, action: str, observation: str, seconds: float) -> None:
     loop.steps.append((action, observation, seconds))
-    loop.messages += [{"role": "assistant", "content": action}, {"role": "user", "content": observation}]
+    loop.messages += [{"role": "assistant", "content": _shown(action, observation)}, {"role": "user", "content": observation}]
     _condense(loop)
 
 
@@ -104,7 +171,8 @@ def _condense(loop: _Loop) -> None:
         return
     older = loop.steps[:-keep]
     digest = "# EARLIER STEPS (condensed; inspect the workspace if you need details)\n" + "\n".join(
-        f"{n}. {_one(action, 160)} -> {_one(observation, 120)}" for n, (action, observation, _s) in enumerate(older, 1))
+        f"{n}. {_one(_shown(action, observation), 160)} -> {_one(observation, 120)}"
+        for n, (action, observation, _s) in enumerate(older, 1))
     loop.messages = loop.messages[:1] + [{"role": "user", "content": loop.task + "\n\n" + digest}]
     for action, observation, _s in loop.steps[-keep:]:
         loop.messages += [{"role": "assistant", "content": action}, {"role": "user", "content": observation}]

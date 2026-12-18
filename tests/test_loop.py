@@ -107,6 +107,17 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(result["final_label"], "seed")
         self.assertFalse([row for row in ledger.events() if row.get("event") == "scored" and str(row.get("label", "")).endswith("/c1")])
 
+    def test_a_prescription_that_breaks_the_edit_contract_gets_one_corrective_retry(self):
+        stub = StubTransport(broken_first=True)
+        root = _workspace(self, generations=1, children=1)
+        result, _session, _config, ledger = _run(root, stub)
+        child = result["generations"][0]["children"][0]
+        self.assertEqual((child["error"], child["files"]), ("", ["memory.md"]))  # the retry was a valid prescription
+        self.assertEqual(child["adopted"], True)
+        transcript = next((root / ".nanorsi" / "improver").glob("*-prescribe.md")).read_text(encoding="utf-8")
+        self.assertIn("# REPLY, INVALID (reply must list 1-2 editable files", transcript)
+        self.assertEqual(ledger.events()[-1]["event"], "generation")
+
     def test_resume_reuses_finished_work_and_restores_the_standing_harness(self):
         stub = StubTransport()
         root = _workspace(self, generations=2)

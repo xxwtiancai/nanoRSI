@@ -95,6 +95,50 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((result.finished, result.steps), (False, 3))
         self.assertEqual(result.error, "max_steps 3 reached")
 
+    def test_the_malformed_replies_a_real_model_produced_are_read_rather_than_wasted(self):
+        # Shapes observed 1,463 times in the first Terminal-Bench run (GLM-5.3), one of each kind.
+        newline, fence = "\n", "```"
+        cases = [
+            ('<tool_call>bash(bash): ls -la /app && python3 -c "import pandas; print(1)"</arg_value>',  # its own tool-call syntax
+             {"tool": "bash", "cmd": 'ls -la /app && python3 -c "import pandas; print(1)"'}, []),
+            ("Let me look at the directory first." + newline * 2 + '{"tool": "bash", "cmd": "ls"}' + newline + "Then decide.",
+             {"tool": "bash", "cmd": "ls"}, []),  # prose around the action
+            ('{"tool": "bash", "cmd": "grep -E "Overfull|Error" main.log; ls"}',
+             {"tool": "bash", "cmd": 'grep -E "Overfull|Error" main.log; ls'}, []),  # quotes not escaped
+            ('{"tool": "bash", "cmd": "cat <<\'EOF\'' + newline + "line one" + newline + "awk '{print $1}' f" + newline + 'EOF"}',
+             {"tool": "bash", "cmd": "cat <<'EOF'" + newline + "line one" + newline + "awk '{print $1}' f" + newline + "EOF"}, []),  # real newlines, a brace inside
+            ('{"tool": "bash", "cmd": "grep -o \'[A-Z]\\{1,40\\}\' data.txt"}',
+             {"tool": "bash", "cmd": "grep -o '[A-Z]\\{1,40\\}' data.txt"}, []),  # an escape JSON rejects, the shell wants
+            ('{"tool": "write", "path": "/app/a.py", "content": "import sys' + newline + 'print(1)' + newline + '"}',
+             {"tool": "write", "path": "/app/a.py", "content": "import sys" + newline + "print(1)" + newline}, ["import sys" + newline + "print(1)" + newline]),
+            ('<tool_call>write(path): /app/a.py' + newline + fence + "python" + newline + "print(1)" + newline + fence,
+             {"tool": "write", "path": "/app/a.py"}, ["print(1)" + newline]),
+            ('{"tool": "done"}' + newline + "</arg_value>", {"tool": "done"}, []),
+            ('{"tool": "bash", "cd": "/app", "cmd": "ls"} and then {"tool": "done"} is next',
+             {"tool": "bash", "cd": "/app", "cmd": "ls"}, []),  # the first action, not a later one
+        ]
+        for reply, head, bodies in cases:
+            with self.subTest(reply=reply[:40]):
+                self.assertEqual(agent.parse_action(reply), (head, bodies))
+        for garbage in ("bash_tool_use_callback_error_handler_placeholder", "I would rather not use JSON.",
+                        '{"path": "/app/a.py", "content": "print(1)"}'):  # no tool, no native call, nothing to act on
+            with self.subTest(garbage=garbage[:40]), self.assertRaises(agent.ModelError):
+                agent.parse_action(garbage)
+        # a garbled write still names its file; the loop answers with what is missing rather than a rejection
+        self.assertEqual(agent.parse_action('<tool_call>write}{path": /app/app.py}'), ({"tool": "write", "path": "/app/app.py"}, []))
+
+    def test_a_rejected_reply_is_kept_for_the_record_but_not_shown_to_the_model_again(self):
+        cwd = _sandbox(self)
+        garbage = "bash_placeholder_invalid_placeholder " * 30
+        model, seen = _model(self, [garbage, '{"tool": "bash", "cmd": "true"}', '{"tool": "done"}'])
+        result = _run(model, cwd, policy=dict(POLICY, recent_steps=1))
+        self.assertEqual((result.finished, result.steps), (True, 3))
+        self.assertIn(garbage.strip(), result.trajectory)  # the improver still reads what the model actually said
+        for payload in seen[1:]:
+            for message in payload:
+                self.assertNotIn(garbage.strip()[:60], message["content"])
+        self.assertTrue(any(message["role"] == "assistant" and message["content"] == "[invalid reply discarded]" for message in seen[1]))
+
     def test_skills_load_on_demand_and_old_steps_condense(self):
         cwd = _sandbox(self)
         tree = {"systemprompt.md": "Be brief.\n", "skills/verify/SKILL.md": "description: how to verify\n\nRun the checks.\n"}

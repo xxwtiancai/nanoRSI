@@ -56,11 +56,25 @@ def _system(fixed: str, tree: dict) -> str:
 
 
 def _files(header: dict, bodies: list[str], allowed) -> list[str]:
+    """The files a reply edits. A ModelError here is sent back to the model once before it is recorded."""
     files = header.get("files")
     if (not isinstance(files, list) or not files or len(files) > MAX_FILES
             or any(not isinstance(f, str) or not allowed(f) for f in files) or len(bodies) < len(files)):
-        raise harness.HarnessError(f"reply must list 1-{MAX_FILES} editable files, each followed by its fenced full content")
+        raise ModelError(f"reply must list 1-{MAX_FILES} editable files, each followed by its fenced full content")
     return files
+
+
+def _edited(tree: dict, files: list[str], bodies: list[str]) -> dict:
+    """The tree with each listed file replaced by its body, or a ModelError saying what is wrong with the edit."""
+    child = tree
+    try:
+        for rel, body in zip(files, bodies):
+            child = harness.apply_edit(child, rel, body)
+    except harness.HarnessError as error:  # a policy value out of range, text that is not TOML, a path that is not a component
+        raise ModelError(str(error)) from error
+    if not harness.changed(tree, child):
+        raise ModelError("edit left the harness unchanged")
+    return child
 
 
 def evidence_view(rows: list[dict], *, brief: int = 1500, full: int = 3500, detailed: int = 4) -> str:
@@ -99,7 +113,7 @@ def history_view(history: list[dict]) -> str:
 
 def diagnose(session, tree: dict, evidence: list[dict]) -> tuple[list[dict], str]:
     """Group the current harness's failures into families. Returns (families, error): none only if nothing failed."""
-    user = (f"# GOAL\n{session.config.goal}\n\n# EVID (rollouts of the current harness on train and validation; "
+    user = (f"# GOAL\n{session.config.goal}\n\n# EVIDENCE (rollouts of the current harness on train and validation; "
             "validation decides adoption, the test split is never shown)\n" + evidence_view(evidence))
 
     def call(transcript):
@@ -122,17 +136,19 @@ def prescribe(session, tree: dict, family: dict, history: list[dict]) -> tuple[d
         "# EARLIER GENERATIONS\n" + history_view(history),
         "# YOUR JOB\nAddress this family. Edit as few components as possible; do not touch tasks' answers."])
 
-    def call(transcript):
-        header, bodies, usage = ask(session.model, _system(PRESCRIBE, tree), user, keep=transcript)
+    def accept(header: dict, bodies: list[str]) -> tuple[list[str], dict]:
+        """A prescription checked in full before it counts: the files it may edit, the edit itself, and
+        that it changes something without copying a task's identifier."""
         files = _files(header, bodies, lambda f: not f.startswith("improver/"))
-        child = tree
-        for rel, body in zip(files, bodies):
-            child = harness.apply_edit(child, rel, body)
-        if not harness.changed(tree, child):
-            raise harness.HarnessError("edit left the harness unchanged")
+        child = _edited(tree, files, bodies)
         copied = [rel for rel in files if _names(child.get(rel, ""), session.task_ids)]
         if copied:
-            raise harness.HarnessError(f"harness text names a task identifier ({', '.join(copied)}): memorisation is not improvement")
+            raise ModelError(f"harness text names a task identifier ({', '.join(copied)}): memorisation is not improvement")
+        return files, child
+
+    def call(transcript):
+        header, bodies, usage = ask(session.model, _system(PRESCRIBE, tree), user, keep=transcript, check=accept)
+        files, child = accept(header, bodies)
         return {"family": family.get("name", ""), "hypothesis": str(header.get("hypothesis", ""))[:500],
                 "expected": str(header.get("expected", ""))[:300], "files": files, "tree": child, "usage": usage}, usage
     return session.improver("prescribe", call, family=family.get("name", ""))
@@ -143,14 +159,13 @@ def self_edit(session, tree: dict, history: list[dict]) -> tuple[dict | None, st
     user = ("# GENERATION RECORD\n" + history_view(history) + "\n\n# YOUR CURRENT SELF\n"
             + (harness.render_improver(tree) or "(no instructions yet)"))
 
-    def call(transcript):
-        header, bodies, usage = ask(session.model, _system(SELF_EDIT, tree), user, keep=transcript)
+    def accept(header: dict, bodies: list[str]) -> tuple[list[str], dict]:
         files = _files(header, bodies, lambda f: f in harness.IMPROVER)
-        child = tree
-        for rel, body in zip(files, bodies):
-            child = harness.apply_edit(child, rel, body)
-        if not harness.changed(tree, child):
-            raise harness.HarnessError("self-edit left the improver unchanged")
+        return files, _edited(tree, files, bodies)
+
+    def call(transcript):
+        header, bodies, usage = ask(session.model, _system(SELF_EDIT, tree), user, keep=transcript, check=accept)
+        files, child = accept(header, bodies)
         return {"files": files, "rationale": str(header.get("rationale", ""))[:400], "tree": child, "usage": usage}, usage
     return session.improver("self_edit", call)
 

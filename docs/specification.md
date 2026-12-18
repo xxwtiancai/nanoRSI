@@ -86,6 +86,15 @@ condensations. `verify_before_done` injects one verification reminder before the
 re-injects `reminder_text`. The rollout ends on `done`, `max_steps`, the time budget or
 a model failure, and each ending is recorded as such.
 
+What a model does when it slips is read rather than wasted (`parse_action`): the JSON
+object is taken from wherever the reply put it, real newlines inside a string are kept,
+a shell command whose inner quotes were not escaped is read as typed, `write` may carry
+its content in a `content` field, and the tool-call syntax some models fall back on
+(`<tool_call>bash(bash): …</arg_value>`) is understood. A reply that still cannot be
+read is recorded in the trajectory but never shown to the model again — it sees only
+what was wrong — so one lapse does not teach the next. In the first Terminal-Bench
+study, with a strict parser, a third of all replies were rejected.
+
 ## Rollout and evaluator protocols
 
 `runner.kind = "agent"` runs the built-in agent in `<run_dir>/sandbox` after the task's
@@ -109,10 +118,11 @@ families (an empty list is accepted only when nothing failed); in `recursive` mo
 hypothesis; every valid child and the parent are then scored on `val` in the same
 session (the parent only if some child is valid). Each improver call is filed as a
 transcript under `.nanorsi/improver/` and the ledger event names it. A child is adopted when its passed reward exceeds the parent's over the tasks
-graded for both. Ties and losses stall; the parent stands. An edit that leaves the
-harness unchanged, breaks validation, touches `improver/` from a prescription, or
-names a task identifier is recorded as invalid and never evaluated. A generation's
-self-edit survives only inside an adopted child.
+graded for both. Ties and losses stall; the parent stands. A prescription is checked in
+full before it counts — the files it may edit, the edit itself, that it changes
+something and names no task identifier — and one that fails is sent back to the model
+once with what was wrong; if it fails again it is recorded as invalid and never
+evaluated. A generation's self-edit survives only inside an adopted child.
 
 ## Scores and honesty
 
