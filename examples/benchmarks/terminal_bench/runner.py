@@ -55,6 +55,11 @@ class Awake:
     def gap(self) -> float:
         return (time.time() - time.monotonic()) - self.offset
 
+    def slept(self) -> str:
+        """The marker text if the host slept since this was created, else an empty string."""
+        gap = self.gap()
+        return f"{HOST_SLEPT} ({gap:.0f} s)" if gap > 30 else ""
+
 
 def trial_root(jobs: Path) -> Path | None:
     results = sorted(jobs.glob("*/*/result.json"))  # <jobs>/trial/<task>__<id>/result.json

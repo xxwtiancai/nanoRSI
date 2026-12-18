@@ -40,9 +40,11 @@ class TerminalBenchRunnerTests(unittest.TestCase):
     def test_a_sleeping_host_shows_as_a_jump_between_the_two_clocks(self):
         awake = runner.Awake()
         self.assertLess(abs(awake.gap()), 1)
+        self.assertEqual(awake.slept(), "")
         real_time = runner.time.time
         with mock.patch.object(runner.time, "time", lambda: real_time() + 600):  # the wall clock moved on; monotonic did not
             self.assertGreater(awake.gap(), 599)
+            self.assertTrue(awake.slept().startswith(runner.HOST_SLEPT))
 
     def _run(self, attempts: list[tuple]) -> tuple:
         """(score or None, Harbor job directory names, infra marker text or None), read before the temporary dir goes."""
