@@ -11,10 +11,14 @@ tasks the health check rejected are listed, never drawn. `prepare` downloads the
 set once per machine, writes the task manifest with that fixed split, copies the seed
 harness and writes the Harbor config. The loop only ever reads train and val.
 
-Profiles: `nano` scores up to 12 held-out tasks (a complete run in about two hours on one
-laptop; the committed split has 10, because many categories hold fewer than three healthy
-tasks); `holdout` shares the train and val split and scores the healthy tasks the loop
-never touched — evaluate an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
+Profiles. `mini` (default) is the quick run: the four committed train tasks and the four
+committed validation tasks on which the seed harness did not pass every time in the v0.6
+study, the first six test tasks in the committed order, two generations — the whole loop on a
+real benchmark in about two hours on one laptop (48 rollouts at the six minutes the study
+measured for each, three at a time). `nano` is the study profile: the whole
+committed split, three generations, measured at 3.3 hours alone with three workers. `holdout`
+shares the train and val split and scores the healthy tasks the loop never touched — evaluate
+an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
 from __future__ import annotations
 
 import argparse
@@ -31,6 +35,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DATASET = "terminal-bench/terminal-bench-2"
 SIZES = {"train": 8, "val": 6, "test": 12}
+QUICK = {  # chosen from the study's train and validation outcomes only; the test tasks are the first six, unlooked-at
+    "train": ["regex-log", "db-wal-recovery", "sparql-university", "model-extraction-relu-logits"],
+    "val": ["overfull-hbox", "query-optimize", "git-multibranch", "password-recovery"],
+}
+SETTINGS = {"mini": (2, 60, 12), "nano": (3, 120, 20), "holdout": (3, 120, 20)}  # generations, max rollouts, max improver calls
 GOAL = ("Make the terminal agent pass more Terminal-Bench tasks: finish tasks completely, "
         "follow every stated requirement and verify the result before finishing")
 
@@ -74,6 +83,17 @@ def draw(health: dict, dataset: Path, seed: int, out: Path) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     return record
+
+
+def profile_splits(profile: str, splits: dict[str, list[str]]) -> dict[str, list[str]]:
+    """The tasks a profile runs: train, val, test. `mini` is defined on the committed split."""
+    if profile == "mini":
+        chosen = {**QUICK, "test": splits["test"][:6]}
+        unknown = [name for split in ("train", "val") for name in chosen[split] if name not in splits[split]]
+        if unknown:
+            raise SystemExit(f"profile mini needs the committed split; {', '.join(unknown)} is not in it")
+        return chosen
+    return {"train": splits["train"], "val": splits["val"], "test": splits["holdout" if profile == "holdout" else "test"]}
 
 
 def manifest(dataset: Path, splits: dict[str, list[str]]) -> dict:
@@ -148,20 +168,23 @@ def main() -> int:
     draw_parser.add_argument("--out", default=str(HERE / "splits" / "nano.json"))
     build = sub.add_parser("prepare")
     build.add_argument("destination", type=Path)
-    build.add_argument("--profile", choices=["nano", "holdout"], default="nano")
+    build.add_argument("--profile", choices=["mini", "nano", "holdout"], default="mini")
     build.add_argument("--split-file", default=str(HERE / "splits" / "nano.json"))
     build.add_argument("--cache", default="~/.cache/nanorsi")
     build.add_argument("--model", required=True)
     build.add_argument("--base-url", required=True)
     build.add_argument("--api-key-file", required=True)
     build.add_argument("--mode", choices=["recursive", "iterative"], default="recursive")
-    build.add_argument("--generations", type=int, default=3)
+    build.add_argument("--generations", type=int, help="default: 2 for mini, 3 otherwise")
     build.add_argument("--workers", type=int, default=3)
     build.add_argument("--runner-timeout-s", type=int, default=3000)  # agent 900 + verifier 900 + setup, with margin
-    build.add_argument("--max-rollouts", type=int, default=120)
-    build.add_argument("--max-improver-calls", type=int, default=20)
+    build.add_argument("--max-rollouts", type=int, help="default: 60 for mini, 120 otherwise")
+    build.add_argument("--max-improver-calls", type=int, help="default: 12 for mini, 20 otherwise")
     build.add_argument("--proxy", default="", help="proxy for task containers on this machine, e.g. http://host.docker.internal:7897")
     args = parser.parse_args()
+    args.generations, args.max_rollouts, args.max_improver_calls = (
+        args.generations or SETTINGS[args.profile][0], args.max_rollouts or SETTINGS[args.profile][1],
+        args.max_improver_calls or SETTINGS[args.profile][2])
     cache = Path(args.cache).expanduser()
     if args.command == "draw-splits":
         health = json.loads(Path(args.health).read_text(encoding="utf-8"))
@@ -172,7 +195,7 @@ def main() -> int:
         raise SystemExit(f"destination already exists: {args.destination}")
     record = json.loads(Path(args.split_file).read_text(encoding="utf-8"))
     splits = record["splits"]
-    chosen = {"train": splits["train"], "val": splits["val"], "test": splits["holdout" if args.profile == "holdout" else "test"]}
+    chosen = profile_splits(args.profile, splits)
     dataset = dataset_dir(cache)
     (args.destination / "tasks").mkdir(parents=True)
     (args.destination / "tasks" / "manifest.json").write_text(json.dumps(manifest(dataset, chosen), indent=1) + "\n", encoding="utf-8")

@@ -6,8 +6,9 @@ This adapter runs the nanoRSI loop on [Terminal-Bench 2.0](https://www.tbench.ai
 code: nanoRSI speaks two command protocols and this directory is the only place that
 knows what Harbor, Docker or a Terminal-Bench task is.
 
-Nothing here is evidence yet. The controlled study is being run; its results go under
-`examples/results/` with the ledger, budgets and excluded tasks.
+The study run with this adapter is published under
+[`examples/results/terminal-bench-v0.6/`](../../results/terminal-bench-v0.6/) with its
+ledgers, budgets and excluded tasks.
 
 ## What the pieces do
 
@@ -43,23 +44,31 @@ python health.py --out .omx/health.json --config harbor_config.example.yaml
 python prepare.py draw-splits --health .omx/health.json
 
 # 3. Build a workspace (model, endpoint and key are yours; the key stays outside the workspace)
-python prepare.py prepare ./tb-nano --model glm-5.3 \
+python prepare.py prepare ./tb-mini --model glm-5.3 \
   --base-url https://api.z.ai/api/coding/paas/v4 \
   --api-key-file ~/.nanorsi/keys/provider.key \
   --proxy http://host.docker.internal:7897            # omit on an open network
 python prepull.py ~/.cache/nanorsi/terminal-bench-2 $(python -c "import json;print(' '.join(sum([v for k,v in json.load(open('splits/nano.json'))['splits'].items() if k!='holdout']],[])))")
 
-# 4. The loop. `nano` profile: 8 train / 6 val / up to 12 test (10 in splits/nano.json) ≈ 2 h on one laptop.
-nanorsi doctor --workspace ./tb-nano --check-model
-nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
+# 4. The loop, under the default `mini` profile.
+nanorsi doctor --workspace ./tb-mini --check-model
+nanorsi evolve --workspace ./tb-mini && nanorsi freeze --workspace ./tb-mini && nanorsi eval --workspace ./tb-mini
 
 # 5. The transfer test: score the frozen harness on the healthy tasks the loop never touched.
 python prepare.py prepare ./tb-holdout --profile holdout --model ... --base-url ... --api-key-file ...
 nanorsi eval --workspace ./tb-holdout --harness evolved=./tb-nano/harness.final --harness seed=./tb-nano/harness
 ```
 
-For the control arm, build a second workspace with `--mode iterative` (same split, same
-seed, same budgets) and run step 4 again.
+| Profile | Tasks | Generations | Rollouts | Wall-clock on one laptop, three workers |
+| --- | --- | --- | --- | --- |
+| `mini` (default) | 4 train / 4 val / 6 test | 2 | 48 | about two hours (48 rollouts at the six minutes the study measured for each) |
+| `nano` — the study profile | 8 train / 6 val / 10 test | 3 | 98 | 3.3 hours alone; 4.3 hours when the two arms ran side by side |
+| `holdout` | the 20 healthy tasks the loop never touched | — | 20 per harness | ≈ 50 minutes per harness (the study's 60 holdout rollouts took 2 h 28 min) |
+
+`mini` takes the committed train and validation tasks on which the seed harness did not
+pass every time in the study and the first six committed test tasks; it is for watching
+the loop run end to end, not for measuring it. For the control arm, build a second
+workspace with `--mode iterative` (same split, same seed, same budgets) and run step 4 again.
 
 ## Why every step exists
 
@@ -83,9 +92,9 @@ together: Harbor's verifier reward becomes `score.json` (`n_passed` 0 or 1, one
 criterion per task).
 
 **Ungraded is not zero.** If the verifier could not run for an infrastructure reason
-(its `uv` download was reset, `apt` could not resolve a mirror), the trial is left
-without a score, `infra-failure.txt` names the marker, and the runner starts one fresh
-trial. A graded trial — pass or fail — is never repeated, so the retry cannot shop for
+(its `uv` download was reset, `apt` could not resolve a mirror), or the host went to
+sleep while the agent worked, the trial is left without a score, `infra-failure.txt`
+names the marker, and the runner starts one fresh trial. A graded trial — pass or fail — is never repeated, so the retry cannot shop for
 a better result. A rollout still ungraded after the fresh trial counts against the
 budget and is never a zero for the harness: adoption is compared on the tasks graded
 for both parent and child.
@@ -99,6 +108,7 @@ These were the facts on the pilot machine; the mitigation changes no task file.
 | All 89 prebuilt images are amd64-only. | Rosetta emulation in Docker Desktop (≈ 1.8× CPU on a pure-Python loop). |
 | Docker Hub returns 429 to anonymous pulls; the limit is shared per IP. | `prepull.py` pulls through `docker.1ms.run` and tags the official name. Do not run large registry censuses — manifest requests count as pulls. |
 | Container egress to GitHub is reset intermittently; the host has a proxy. | A per-job Harbor config (`harbor_config.yaml`, written by `prepare.py --proxy`) gives task containers the host proxy. Package mirrors stay direct: `NO_PROXY` entries are plain domain suffixes, the form apt and curl both honour — `*.debian.org` is silently ignored by apt. |
+| A laptop that sleeps freezes the containers; the agents' budgets elapse while nothing runs and a zero would go against the harness. | The adapter keeps wall clock minus monotonic clock; a jump ends the trial as an infrastructure failure (`runner.Awake`) — ungraded, one fresh trial. |
 | A container can stop answering a command; Harbor's own timeout then waits out the whole agent budget. | Each command runs as `timeout -k 5 <limit> bash -c …` inside the container (`runner.bounded`), so it ends with exit code 124 as on a local shell. |
 | Every test script bootstraps `uv` from astral.sh at verify time, and the download is not retried by the script. | Every agent repeats that bootstrap with retries after it finishes (`prepare_verifier`); a trial whose verifier still could not run is ungraded and gets one fresh trial (`runner.py`). |
 
@@ -110,7 +120,7 @@ user's Docker or system settings is touched.
 ```
 <run_dir>/result.json          the rollout: finished, steps, seconds, usage, error
 <run_dir>/score.json           n_passed / n_criteria / all_pass / reward — or absent if ungraded
-<run_dir>/infra-failure.txt    present only when the verifier could not run
+<run_dir>/infra-failure.txt    present only when the verifier could not run or the host slept mid-trial
 <run_dir>/harbor/trial/<task>__*/agent/trajectory.md   the agent's full transcript
 <run_dir>/harbor/trial/<task>__*/verifier/test-stdout.txt
 <run_dir>/harbor-2/            the fresh trial, when the first was ungraded (the first stays on disk)
