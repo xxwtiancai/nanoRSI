@@ -42,10 +42,30 @@ _UV_BOOTSTRAP = (
 )
 
 
+SEED_DIR = "/opt/nanorsi-uv"
+_SEED_COPY = f"mkdir -p /root/.local/bin && cp -f {SEED_DIR}/uv {SEED_DIR}/uvx {SEED_DIR}/env /root/.local/bin/"
+
+
+async def _seed_uv(environment: BaseEnvironment, seed: str) -> bool:
+    """Copy the cached `uv`, `uvx` and `env` into place. False when that did not work; the installer is then repeated."""
+    try:
+        await asyncio.wait_for(environment.upload_dir(source_dir=seed, target_dir=SEED_DIR), timeout=90)
+        outcome = await environment.exec(command=_SEED_COPY, user="root", timeout_sec=60)
+    except (RuntimeError, TimeoutError) as error:
+        if "timed out" not in str(error):
+            raise
+        return False
+    return outcome.return_code == 0
+
+
 async def prepare_verifier(environment: BaseEnvironment, window: float = 120.0) -> None:
-    """The bootstrap runs inside Harbor's time limit for the agent, so it is bounded by what is left of it:
-    one that overruns it voids a finished rollout. A bootstrap that does not finish in time is not raised —
-    the task's own test script tries once more."""
+    """The uv the task's test script installs is copied in from the host's cache when `NANORSI_UV_SEED` names
+    one (`seed_uv.py`): nothing is left for the script to download. Otherwise the installer is repeated with
+    retries, bounded by what is left of Harbor's time limit for the agent — a bootstrap that overruns it
+    voids a finished rollout — and one that does not finish in time is not raised."""
+    seed = os.environ.get("NANORSI_UV_SEED")
+    if seed and (Path(seed) / "uv").is_file() and await _seed_uv(environment, seed):
+        return
     try:
         await environment.exec(command=_UV_BOOTSTRAP, user="root", timeout_sec=max(5, min(600, int(window))))
     except RuntimeError as error:

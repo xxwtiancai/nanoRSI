@@ -32,6 +32,8 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
+import seed_uv
+
 HERE = Path(__file__).resolve().parent
 DATASET = "terminal-bench/terminal-bench-2"
 SIZES = {"train": 8, "val": 6, "test": 12}
@@ -197,6 +199,8 @@ def main() -> int:
     splits = record["splits"]
     chosen = profile_splits(args.profile, splits)
     dataset = dataset_dir(cache)
+    for version in seed_uv.versions(dataset):  # the verifiers' own uv, cached on the host once
+        print(f"uv {version} cached at {seed_uv.seed(version, cache)}")
     (args.destination / "tasks").mkdir(parents=True)
     (args.destination / "tasks" / "manifest.json").write_text(json.dumps(manifest(dataset, chosen), indent=1) + "\n", encoding="utf-8")
     shutil.copytree(HERE / "harness", args.destination / "harness")

@@ -18,6 +18,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+
+from runner import uv_seed
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[2] / "src"  # the nanorsi package, for the Harbor process
 EXCLUDED = {"pytorch-model-recovery"}  # 6.1 GB image; not worth a laptop's disk
@@ -39,7 +41,7 @@ def check(dataset: Path, name: str, out: Path, harbor: str, config: Path | None)
     run_dir = out / name
     run_dir.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTHONPATH": f"{HERE}{os.pathsep}{SOURCE}", "NANORSI_WORKSPACE": str(HERE), "NANORSI_TASK_DIR": str(dataset / name),
-           "HARBOR_TELEMETRY": "off"}
+           "NANORSI_UV_SEED": os.environ.get("NANORSI_UV_SEED") or uv_seed(), "HARBOR_TELEMETRY": "off"}
     command = [harbor, "run", "-p", str(dataset / name), "-a", "harbor_agent:PreparedOracle", "-n", "1",
                "-o", str(run_dir / "harbor"), "--job-name", "health"]
     if config:

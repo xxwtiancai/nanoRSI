@@ -37,6 +37,15 @@ class TerminalBenchRunnerTests(unittest.TestCase):
         self.assertEqual(bounded, "timeout -k 5 300 bash -c " + shlex.quote("echo 'a b'; sleep 100"))
         self.assertEqual(shlex.split(bounded), ["timeout", "-k", "5", "300", "bash", "-c", "echo 'a b'; sleep 100"])
 
+    def test_the_cached_uv_is_used_only_when_exactly_one_version_is_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            self.assertEqual(runner.uv_seed(cache), "")
+            for version in ("0.9.5", "0.8.4"):
+                (cache / "uv" / version).mkdir(parents=True)
+                (cache / "uv" / version / "uv").write_text("binary")
+                self.assertEqual(runner.uv_seed(cache), str(cache / "uv" / version) if version == "0.9.5" else "")
+
     def test_a_sleeping_host_shows_as_a_jump_between_the_two_clocks(self):
         awake = runner.Awake()
         self.assertLess(abs(awake.gap()), 1)

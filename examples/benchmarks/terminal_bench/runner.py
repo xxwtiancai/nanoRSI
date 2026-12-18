@@ -63,6 +63,13 @@ class Awake:
         return f"{HOST_SLEPT} ({gap:.0f} s)" if gap > 30 else ""
 
 
+def uv_seed(cache: Path | None = None) -> str:
+    """The one uv version cached on this host (`seed_uv.py`), or an empty string: the adapter then repeats the installer."""
+    folders = [folder for folder in sorted((cache or Path.home() / ".cache" / "nanorsi").glob("uv/*/"))
+               if (folder / "uv").is_file()]
+    return str(folders[0]) if len(folders) == 1 else ""
+
+
 def trial_root(jobs: Path) -> Path | None:
     results = sorted(jobs.glob("*/*/result.json"))  # <jobs>/trial/<task>__<id>/result.json
     return results[0].parent if results else None
@@ -130,7 +137,8 @@ def main() -> int:
     budget = int(extra["agent_timeout_s"])
     env = {**os.environ, "PYTHONPATH": f"{HERE}{os.pathsep}{SOURCE}", "NANORSI_HARNESS_DIR": str(request["harness_dir"]),
            "NANORSI_WORKSPACE": str(Path.cwd()), "NANORSI_TASK_DIR": extra["task_dir"],
-           "NANORSI_AGENT_TIMEOUT": str(budget - 30), "HARBOR_TELEMETRY": "off"}
+           "NANORSI_AGENT_TIMEOUT": str(budget - 30), "NANORSI_UV_SEED": os.environ.get("NANORSI_UV_SEED") or uv_seed(),
+           "HARBOR_TELEMETRY": "off"}
     started = time.monotonic()
     for attempt in range(1, ATTEMPTS + 1):
         jobs = run_dir / "harbor" if attempt == 1 else run_dir / f"harbor-{attempt}"  # keep every attempt on disk
