@@ -24,8 +24,10 @@ SOURCE = HERE.parents[2] / "src"  # the nanorsi package, for the Harbor process
 RESULT_FILE = "nano-result.json"
 ATTEMPTS = 2
 HOST_SLEPT = "host slept during the trial"
+UPLOAD_TIMED_OUT = "harness upload timed out"
 INFRA_MARKERS = (
     HOST_SLEPT,
+    UPLOAD_TIMED_OUT,
     "failed to download https://github.com/astral-sh/uv",
     "failed to download https://astral.sh/uv",
     "uvx: command not found",

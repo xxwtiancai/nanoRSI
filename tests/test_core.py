@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -188,6 +189,37 @@ class ReplyGrammarTests(unittest.TestCase):
         with mock.patch("nanorsi.model.time.sleep") as sleep, self.assertRaisesRegex(ModelError, "HTTP 401"):
             Model(model.config, api_key="k", transport=refusing).call([{"role": "user", "content": "hi"}])
         self.assertFalse(sleep.called)
+
+    def test_a_deadline_caps_each_attempt_and_ends_the_waits(self):
+        """An endpoint that stops answering must not hold the rollout past the time its caller has left."""
+        seen = []
+
+        class Silent(Model):
+            def _send(self, payload, timeout):
+                seen.append(round(timeout))
+                raise urllib.error.URLError("no answer")
+
+        model, messages = Silent(load_config(_workspace(self) / "nanorsi.toml").model, api_key="k"), [{"role": "user", "content": "hi"}]
+        ticks, clock = iter(range(0, 100000, 450)), {"now": 0.0}
+
+        def passing():
+            clock["now"] = next(ticks)
+            return clock["now"]
+
+        with mock.patch("nanorsi.model.time.monotonic", side_effect=passing), mock.patch("nanorsi.model.time.sleep") as sleep:
+            with self.assertRaisesRegex(ModelError, "time budget reached"):
+                model.call(messages, deadline=1000.0, timeout_s=300)
+        self.assertEqual((seen, [call.args[0] for call in sleep.call_args_list]), ([300, 300, 100], [6, 12, 24]))  # capped, then what is left
+
+        waits = []
+        with mock.patch("nanorsi.model.time.sleep", side_effect=waits.append):
+            with self.assertRaisesRegex(ModelError, "no answer"):
+                model.call(messages, deadline=time.monotonic() + 20)
+        self.assertEqual([round(wait) for wait in waits], [6, 12, 20, 20, 20])  # a pause never runs past the deadline
+        seen.clear()
+        with self.assertRaisesRegex(ModelError, "time budget reached"):
+            model.call(messages, deadline=time.monotonic() - 1)
+        self.assertEqual(seen, [])  # nothing is sent once the time is gone
 
     def test_ask_files_the_whole_exchange_including_an_invalid_first_reply(self):
         def scripted(*replies: str):

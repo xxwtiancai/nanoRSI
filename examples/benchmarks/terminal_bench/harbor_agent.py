@@ -27,12 +27,14 @@ from harbor.models.agent.context import AgentContext
 
 from nanorsi import __version__, agent, harness
 
-from runner import Awake, HostSlept, bounded
+from runner import UPLOAD_TIMED_OUT, Awake, HostSlept, bounded
 from nanorsi.config import load_config
 from nanorsi.model import Model
 
 HARNESS_DIR = "/agent/harness"
 RESULT_FILE = "nano-result.json"
+TRACE_FILE = "nano-trace.log"
+CALL_CAP_S = 300  # a reply of the full 8,192 tokens at the slowest pace the study measured takes about half that
 _UV_BOOTSTRAP = (
     "export HOME=/root; for i in 1 2 3 4 5 6 7 8; do"
     " curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1;"
@@ -55,6 +57,31 @@ def _write(logs_dir: Path, result: dict) -> None:
     (logs_dir / RESULT_FILE).write_text(json.dumps(result), encoding="utf-8")
 
 
+def _note(trace: Path, line: str) -> None:
+    """One line in the trial's trace: what the rollout was doing, and when."""
+    with trace.open("a", encoding="utf-8") as handle:
+        handle.write(f"{time.time():.0f} {line}\n")
+
+
+class TracedModel:
+    """The model as the agent loop sees it. No call may outlast what is left of the agent's time budget or
+    take more than `CALL_CAP_S`; each leaves two lines in the trace, so a rollout that stops shows where."""
+
+    def __init__(self, model: Model, trace: Path, deadline: float):
+        self.model, self.trace, self.deadline = model, trace, deadline
+
+    def call(self, messages: list[dict], **options) -> tuple[str, dict]:
+        _note(self.trace, f"model call: {len(messages)} messages")
+        tick = time.monotonic()
+        try:
+            text, usage = self.model.call(messages, deadline=self.deadline, timeout_s=CALL_CAP_S, **options)
+        except Exception as error:
+            _note(self.trace, f"model call failed after {time.monotonic() - tick:.0f} s: {error}")
+            raise
+        _note(self.trace, f"model call answered in {time.monotonic() - tick:.0f} s")
+        return text, usage
+
+
 def note_the_host(awake: Awake, logs_dir: Path) -> None:
     """File the sleep marker where the runner's infrastructure check reads it, if the host slept."""
     slept = awake.slept()
@@ -65,19 +92,25 @@ def note_the_host(awake: Awake, logs_dir: Path) -> None:
 class HarborShell:
     """The task container, seen from the worker thread the synchronous agent loop runs on."""
 
-    def __init__(self, environment: BaseEnvironment, loop: asyncio.AbstractEventLoop):
-        self.environment, self.loop = environment, loop
+    def __init__(self, environment: BaseEnvironment, loop: asyncio.AbstractEventLoop, trace: Path):
+        self.environment, self.loop, self.trace = environment, loop, trace
         self.awake = Awake()
 
     def exec(self, command: str, timeout_s: int, cwd=None, env=None) -> tuple[int, str]:
         self._check_the_host()
+        _note(self.trace, f"command: {command[:200]!r}")
+        tick = time.monotonic()
         coroutine = self.environment.exec(bounded(command, timeout_s), cwd=cwd, env=env, timeout_sec=int(timeout_s) + 60)
         try:
-            outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
+            outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=int(timeout_s) + 120)
+        except TimeoutError:  # not even Harbor's own timeout came back: end the step, not the rollout
+            return 124, f"the container did not answer within {int(timeout_s) + 120} s"
         except RuntimeError as error:  # Harbor raises where a shell would return: a slow command must not end the rollout
             if "timed out" not in str(error):
                 raise
             return 124, f"command timed out after {int(timeout_s)}s"
+        finally:
+            _note(self.trace, f"command ended after {time.monotonic() - tick:.0f} s")
         self._check_the_host()
         output = (outcome.stdout or "") + (outcome.stderr or "")
         return outcome.return_code, output if output.strip() or outcome.return_code != 124 else f"command timed out after {int(timeout_s)}s"
@@ -115,11 +148,18 @@ class NanoAgent(InstalledNothing):
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         source = os.environ["NANORSI_HARNESS_DIR"]
         tree = harness.read_tree(source)
-        await environment.upload_dir(source_dir=source, target_dir=HARNESS_DIR)
+        try:
+            await asyncio.wait_for(environment.upload_dir(source_dir=source, target_dir=HARNESS_DIR), timeout=180)
+        except TimeoutError:  # the harness never reached the container: nothing of the agent ran
+            _write(self.logs_dir, {"finished": False, "error": UPLOAD_TIMED_OUT})
+            raise RuntimeError(UPLOAD_TIMED_OUT) from None
         budget = float(os.environ.get("NANORSI_AGENT_TIMEOUT", self._config.runner.timeout_s))
         started, loop = time.time(), asyncio.get_running_loop()
-        shell = HarborShell(environment, loop)
-        work = functools.partial(agent.run_agent, self.model, instruction, tree, shell, harness_dir=HARNESS_DIR,
+        trace = self.logs_dir / TRACE_FILE
+        _note(trace, f"rollout starts; agent budget {budget:.0f} s")
+        shell = HarborShell(environment, loop, trace)
+        model = TracedModel(self.model, trace, time.monotonic() + budget)
+        work = functools.partial(agent.run_agent, model, instruction, tree, shell, harness_dir=HARNESS_DIR,
                                  policy=harness.policy(tree), time_budget_s=budget)
         try:
             result = await loop.run_in_executor(None, work)
