@@ -25,7 +25,6 @@ RESULT_FILE = "nano-result.json"
 ATTEMPTS = 2
 HOST_SLEPT = "host slept during the trial"
 UPLOAD_TIMED_OUT = "harness upload timed out"
-NO_STEP = "the agent took no step"
 INFRA_MARKERS = (
     HOST_SLEPT,
     UPLOAD_TIMED_OUT,
@@ -93,9 +92,7 @@ def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     trajectory = trial / "agent" / "trajectory.md"
     exception = result.get("exception_info") or {}
     error = " ".join(part for part in (own.get("error"), exception.get("exception_message")) if part)
-    silent = not (int(own.get("steps") or 0) or own.get("finished"))  # not one action was taken: nothing of the harness ran
-    infra = infra_failure(trial) or (NO_STEP if silent else "")
-    error = f"{error} {NO_STEP}".strip() if silent else error
+    infra = infra_failure(trial)
     reward = ((result.get("verifier_result") or {}).get("rewards") or {}).get("reward")
     _write(run_dir, result={"ok": not error and not exception, "finished": bool(own.get("finished")),
                             "trajectory": trajectory.read_text(encoding="utf-8", errors="replace") if trajectory.is_file() else "",
