@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -29,6 +30,12 @@ INFRA_MARKERS = (
     "Could not get lock /var/lib/dpkg",
     "Temporary failure resolving",
 )
+
+
+def bounded(command: str, timeout_s: int) -> str:
+    """The same command, ended by the container itself after `timeout_s`: exit code 124, as on a local shell.
+    A command that hangs must not hold the rollout until the whole agent budget is gone."""
+    return f"timeout -k 5 {int(timeout_s)} bash -c {shlex.quote(command)}"
 
 
 def trial_root(jobs: Path) -> Path | None:

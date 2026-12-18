@@ -33,6 +33,7 @@ VERIFY_NUDGE = ("Before you finish: re-read the task statement, check the worksp
                 "with a concrete command, fix anything missing, then say done again.")
 LOOP_NUDGE = "You repeated the same action with the same result. Change approach."
 _DONE = object()
+MODEL_FAILED = "model call failed"  # the endpoint failed the rollout; scoring leaves it ungraded
 _DISCARDED = "[invalid reply discarded]"
 _NATIVE = re.compile(r"<tool_call>\s*bash\b[^:\n>]*[:>]\s*(.*?)</arg_value>", re.S)  # a model's own tool-call syntax
 _NATIVE_PATH = re.compile(r"<tool_call>\s*(read|write|edit)\b[^:\n>]*[:>][ \t]*([^\s{}\x22\x27]*)")
@@ -96,7 +97,7 @@ def run_agent(model, instruction: str, tree: dict, shell, *, harness_dir: str, p
         loop.steps.append(("[MODEL ERROR]", str(failure), 0.0))
     state = "limited" if state == "running" else state
     error = {"timeout": "time budget reached", "limited": f"max_steps {policy['max_steps']} reached",
-             "model_error": "model call failed"}.get(state, "")
+             "model_error": MODEL_FAILED}.get(state, "")
     return AgentResult(len(loop.steps), state == "done", _render(loop, state), loop.usage, error,
                        time.monotonic() - started)
 

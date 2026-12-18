@@ -105,7 +105,8 @@ output_dir, label) and reads `NANORSI_RESULT` (`ok`, `finished`, `trajectory`, `
 attached without the core knowing it. The evaluator is `NANORSI_EVAL_REQUEST` (json:
 task, label, split, run_dir, sandbox_dir, harness_dir) → `NANORSI_EVAL_RESULT
 {n_passed, n_criteria, all_pass}`, or a `score.json` the runner left behind. A missing
-or malformed result is ungraded, never zero.
+or malformed result is ungraded, never zero — and so is a rollout the model endpoint failed to
+complete: an outage of the endpoint is not a score for the harness that was running.
 
 ## The loop
 

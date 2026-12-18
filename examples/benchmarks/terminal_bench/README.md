@@ -99,6 +99,7 @@ These were the facts on the pilot machine; the mitigation changes no task file.
 | All 89 prebuilt images are amd64-only. | Rosetta emulation in Docker Desktop (≈ 1.8× CPU on a pure-Python loop). |
 | Docker Hub returns 429 to anonymous pulls; the limit is shared per IP. | `prepull.py` pulls through `docker.1ms.run` and tags the official name. Do not run large registry censuses — manifest requests count as pulls. |
 | Container egress to GitHub is reset intermittently; the host has a proxy. | A per-job Harbor config (`harbor_config.yaml`, written by `prepare.py --proxy`) gives task containers the host proxy. Package mirrors stay direct: `NO_PROXY` entries are plain domain suffixes, the form apt and curl both honour — `*.debian.org` is silently ignored by apt. |
+| A container can stop answering a command; Harbor's own timeout then waits out the whole agent budget. | Each command runs as `timeout -k 5 <limit> bash -c …` inside the container (`runner.bounded`), so it ends with exit code 124 as on a local shell. |
 | Every test script bootstraps `uv` from astral.sh at verify time, and the download is not retried by the script. | Every agent repeats that bootstrap with retries after it finishes (`prepare_verifier`); a trial whose verifier still could not run is ungraded and gets one fresh trial (`runner.py`). |
 
 The proxy settings live only in the workspace's `harbor_config.yaml`; nothing in the

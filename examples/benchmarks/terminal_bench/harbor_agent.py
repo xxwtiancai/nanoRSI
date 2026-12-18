@@ -25,6 +25,8 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 from nanorsi import __version__, agent, harness
+
+from runner import bounded
 from nanorsi.config import load_config
 from nanorsi.model import Model
 
@@ -52,14 +54,15 @@ class HarborShell:
         self.environment, self.loop = environment, loop
 
     def exec(self, command: str, timeout_s: int, cwd=None, env=None) -> tuple[int, str]:
-        coroutine = self.environment.exec(command, cwd=cwd, env=env, timeout_sec=int(timeout_s))
+        coroutine = self.environment.exec(bounded(command, timeout_s), cwd=cwd, env=env, timeout_sec=int(timeout_s) + 60)
         try:
             outcome = asyncio.run_coroutine_threadsafe(coroutine, self.loop).result()
         except RuntimeError as error:  # Harbor raises where a shell would return: a slow command must not end the rollout
             if "timed out" not in str(error):
                 raise
             return 124, f"command timed out after {int(timeout_s)}s"
-        return outcome.return_code, (outcome.stdout or "") + (outcome.stderr or "")
+        output = (outcome.stdout or "") + (outcome.stderr or "")
+        return outcome.return_code, output if output.strip() or outcome.return_code != 124 else f"command timed out after {int(timeout_s)}s"
 
 
 class InstalledNothing(BaseAgent):

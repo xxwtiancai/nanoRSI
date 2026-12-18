@@ -7,7 +7,8 @@ verifier. A command runner may fuse the run and its verification and leave the r
 as `score.json` in the rollout directory. Train and val may be scored freely. The test
 split is scored only after a freeze and only once per label and task, and nothing in
 the loop reads it to decide anything. A missing or malformed result is ungraded, never
-zero."""
+zero — and so is a rollout the model endpoint failed to complete: an outage of the
+endpoint is not a score for the harness that was running."""
 from __future__ import annotations
 
 import json
@@ -15,6 +16,8 @@ import os
 import subprocess
 import time
 from pathlib import Path
+
+from .agent import MODEL_FAILED
 
 
 class EvalError(RuntimeError):
@@ -60,7 +63,7 @@ def _one(session, task: dict, tree: dict, label: str, split: str) -> dict:
     started = time.monotonic()
     run_dir = session.workspace / ".nanorsi" / "runs" / label / task["task_id"].replace("/", "__")
     rollout = session.rollout(task, tree, label, run_dir)
-    score = _score(session.config, session.workspace, task, label, split, run_dir)
+    score = None if rollout.error.startswith(MODEL_FAILED) else _score(session.config, session.workspace, task, label, split, run_dir)
     row = {"task": task["task_id"], "label": label, "split": split, "rollout": rollout.record(), "score": score,
            "graded": score is not None, "reward": (score["n_passed"] / score["n_criteria"]) if score else None,
            "seconds": round(time.monotonic() - started, 1)}

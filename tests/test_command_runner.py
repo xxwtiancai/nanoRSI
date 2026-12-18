@@ -21,10 +21,12 @@ request = json.loads(Path(os.environ["NANORSI_REQUEST"]).read_text(encoding="utf
 out = Path(request["output_dir"])
 solved = "{marker}" in (Path(request["harness_dir"]) / "memory.md").read_text(encoding="utf-8")
 ungradable = "dedupe-errors" in request["task"]["task_id"]  # this task's verifier never runs here
+dead = "rotate-logs" in request["task"]["task_id"]  # the model endpoint failed this rollout at its first turn
 (out / "sandbox.txt").write_text("ran", encoding="utf-8")
 Path(os.environ["NANORSI_RESULT"]).write_text(json.dumps(
-    {{"ok": True, "finished": solved, "trajectory": "trajectory of " + request["label"],
-     "usage": {{"calls": 3, "input_tokens": 30, "output_tokens": 6}}, "error": "", "steps": 3, "seconds": 1.5}}), encoding="utf-8")
+    {{"ok": not dead, "finished": solved and not dead, "trajectory": "trajectory of " + request["label"],
+     "usage": {{}} if dead else {{"calls": 3, "input_tokens": 30, "output_tokens": 6}},
+     "error": "model call failed" if dead else "", "steps": 0 if dead else 3, "seconds": 1.5}}), encoding="utf-8")
 if not ungradable:  # fused verification: the reward arrives with the rollout, pass or fail
     (out / "score.json").write_text(json.dumps({{"n_passed": int(solved), "n_criteria": 1, "all_pass": solved}}), encoding="utf-8")
 '''
@@ -55,9 +57,13 @@ class CommandRunnerTests(unittest.TestCase):
         ungraded = [row for row in scored if row["task"].endswith("dedupe-errors")]
         self.assertTrue(ungraded)
         self.assertTrue(all((row["graded"], row["reward"], row["score"]) == (False, None, None) for row in ungraded))
+        # the verifier still graded the workspace the dead rollout left behind; that zero is not the harness's
+        dead = [row for row in scored if row["task"].endswith("rotate-logs")]
+        self.assertTrue(dead)
+        self.assertTrue(all((row["graded"], row["reward"], row["score"]) == (False, None, None) for row in dead))
         first = result["generations"][0]["children"][0]
         self.assertEqual((first["val_passed"], first["parent_passed"], first["graded_n"]), (1.0, 0.0, 1))  # compared on the one task graded for both
-        rollout = next(row for row in scored if row["label"] == "g1/c1")["rollout"]
+        rollout = next(row for row in scored if row["label"] == "g1/c1" and row["graded"])["rollout"]
         self.assertEqual((rollout["steps"], rollout["usage"]["calls"], rollout["trajectory_chars"]), (3, 3, len("trajectory of g1/c1")))
         self.assertTrue((Path(rollout["run_dir"]) / "harness" / "memory.md").is_file())  # the command saw the child's tree
         self.assertEqual(ledger.usage()["rollouts"], 2 + 3 * (4 + 2 + 2 + 2))

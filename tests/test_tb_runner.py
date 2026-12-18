@@ -4,6 +4,7 @@ is never repeated, so the retry cannot shop for a better result."""
 import importlib.util
 import json
 import os
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,11 @@ def _trial(jobs: Path, reward, verifier_output: str) -> None:
 
 
 class TerminalBenchRunnerTests(unittest.TestCase):
+    def test_a_command_is_ended_by_the_container_itself(self):
+        bounded = runner.bounded("echo 'a b'; sleep 100", 300)
+        self.assertEqual(bounded, "timeout -k 5 300 bash -c " + shlex.quote("echo 'a b'; sleep 100"))
+        self.assertEqual(shlex.split(bounded), ["timeout", "-k", "5", "300", "bash", "-c", "echo 'a b'; sleep 100"])
+
     def _run(self, attempts: list[tuple]) -> tuple:
         """(score or None, Harbor job directory names, infra marker text or None), read before the temporary dir goes."""
         with tempfile.TemporaryDirectory() as tmp:
