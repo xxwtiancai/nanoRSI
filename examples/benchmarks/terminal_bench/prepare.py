@@ -14,11 +14,12 @@ harness and writes the Harbor config. The loop only ever reads train and val.
 Profiles. `mini` (default) is the quick run: the two fastest committed train tasks and the two
 fastest committed validation tasks among those the loop's harnesses failed in at least a third
 of their draws in the v0.6 study, the first four test tasks in the committed order, two
-generations — 26 rollouts of about five minutes each, three at a time: the whole loop on a real
-benchmark in roughly an hour and a half on one laptop. `nano` is the study profile: the whole
-committed split, three generations, measured at 3.3 hours alone with three workers. `holdout`
-shares the train and val split and scores the healthy tasks the loop never touched — evaluate
-an evolved harness there with `nanorsi eval --harness NAME=DIR`."""
+generations — 24 rollouts, three at a time: the whole loop on a real benchmark in about an hour and
+a half on one idle laptop (86 minutes, measured once). `nano` is the study profile: the whole
+committed split, three generations — 4.3–4.5 hours with the two arms side by side, about 3.3 hours
+for one arm alone by its rollouts' measured durations. `holdout` shares the train and val split and
+scores the healthy tasks the loop never touched — evaluate an evolved harness there with
+`nanorsi eval --harness NAME=DIR`."""
 from __future__ import annotations
 
 import argparse

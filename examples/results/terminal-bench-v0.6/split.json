@@ -1,0 +1,213 @@
+{
+ "dataset": "terminal-bench/terminal-bench-2",
+ "seed": 0,
+ "rule": "healthy tasks only; category-stratified sha256 order; train, val, test cycling",
+ "health": {
+  "sqlite-db-truncate": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "regex-log": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "hf-model-inference": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 1
+  },
+  "db-wal-recovery": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "nginx-request-logging": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "fix-code-vulnerability": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "sparql-university": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "model-extraction-relu-logits": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "overfull-hbox": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "multi-source-data-merger": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "query-optimize": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "extract-elf": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "git-multibranch": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 127
+  },
+  "password-recovery": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "merge-diff-arc-agi-task": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "log-summary-date-ranges": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "gcode-to-text": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "sqlite-with-gcov": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "sanitize-git-repo": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "prove-plus-comm": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "adaptive-rejection-sampler": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "kv-store-grpc": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "cancel-async-tasks": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  },
+  "polyglot-c-py": {
+   "error": null,
+   "reward": 1.0,
+   "solution_exit_code": 0
+  }
+ },
+ "splits": {
+  "train": [
+   "sqlite-db-truncate",
+   "regex-log",
+   "hf-model-inference",
+   "db-wal-recovery",
+   "nginx-request-logging",
+   "fix-code-vulnerability",
+   "sparql-university",
+   "model-extraction-relu-logits"
+  ],
+  "val": [
+   "overfull-hbox",
+   "multi-source-data-merger",
+   "query-optimize",
+   "extract-elf",
+   "git-multibranch",
+   "password-recovery"
+  ],
+  "test": [
+   "merge-diff-arc-agi-task",
+   "log-summary-date-ranges",
+   "gcode-to-text",
+   "sqlite-with-gcov",
+   "sanitize-git-repo",
+   "prove-plus-comm",
+   "adaptive-rejection-sampler",
+   "kv-store-grpc",
+   "cancel-async-tasks",
+   "polyglot-c-py"
+  ],
+  "holdout": [
+   "chess-best-move",
+   "cobol-modernization",
+   "configure-git-webserver",
+   "count-dataset-tokens",
+   "fix-git",
+   "git-leak-recovery",
+   "gpt2-codegolf",
+   "headless-terminal",
+   "largest-eigenval",
+   "modernize-scientific-stack",
+   "openssl-selfsigned-cert",
+   "polyglot-rust-c",
+   "pypi-server",
+   "pytorch-model-cli",
+   "raman-fitting",
+   "torch-pipeline-parallelism",
+   "torch-tensor-parallelism",
+   "tune-mjcf",
+   "vulnerable-secret",
+   "write-compressor"
+  ]
+ },
+ "rejected_by_health": {
+  "build-cython-ext": {
+   "error": null,
+   "reward": 0.0,
+   "solution_exit_code": 0
+  },
+  "build-pmars": {
+   "error": null,
+   "reward": 0.0,
+   "solution_exit_code": 100
+  },
+  "crack-7z-hash": {
+   "error": "Agent execution timed out after 900.0 seconds",
+   "reward": 0.0,
+   "solution_exit_code": null
+  },
+  "make-doom-for-mips": {
+   "error": null,
+   "reward": 0.0,
+   "solution_exit_code": 2
+  },
+  "qemu-alpine-ssh": {
+   "error": null,
+   "reward": 0.0,
+   "solution_exit_code": 1
+  },
+  "qemu-startup": {
+   "error": null,
+   "reward": 0.0,
+   "solution_exit_code": 0
+  }
+ }
+}

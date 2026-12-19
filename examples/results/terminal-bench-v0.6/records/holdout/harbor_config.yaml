@@ -1,0 +1,14 @@
+# Harbor job config for nanoRSI runs. Copy to harbor_config.yaml (prepare.py writes it).
+#
+# On a network where containers cannot reach GitHub reliably, give the task containers
+# a proxy to the host and keep package mirrors direct (NO_PROXY entries are plain domain
+# suffixes, the form apt and curl both honour). This changes no task file: tasks assume
+# open internet. Leave `environment.env` out on an open network.
+environment:
+  env:
+    HTTP_PROXY: http://host.docker.internal:7897
+    HTTPS_PROXY: http://host.docker.internal:7897
+    http_proxy: http://host.docker.internal:7897
+    https_proxy: http://host.docker.internal:7897
+    NO_PROXY: localhost,127.0.0.1,::1,ubuntu.com,debian.org,pypi.org,pythonhosted.org,huggingface.co,python.org,dl.google.com,storage.googleapis.com,download.pytorch.org,ports.ubuntu.com
+    no_proxy: localhost,127.0.0.1,::1,ubuntu.com,debian.org,pypi.org,pythonhosted.org,huggingface.co,python.org,dl.google.com,storage.googleapis.com,download.pytorch.org,ports.ubuntu.com

@@ -31,7 +31,7 @@ nanoRSI is to recursive self-improvement what
 process, small enough to read in an afternoon and to run on one laptop, with nothing
 simulated. The model never changes. What changes is the harness around it — its
 instructions, memory, skills and loop policy — and the improver that changes it, which
-is itself part of the harness. The core is fourteen modules and about 1,700 lines of
+is itself part of the harness. The core is fourteen modules and about 1,850 lines of
 standard-library Python; every rollout, score, improver call and decision is a
 hash-chained ledger event.
 
@@ -93,9 +93,9 @@ through two command protocols and keeps the core free of benchmark code
 
 ```bash
 uv tool install harbor && pip install -e .        # Harbor runs Terminal-Bench (Apache-2.0); Docker must be running
-python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-nano --model YOUR_MODEL \
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-mini --model YOUR_MODEL \
   --base-url https://api.example.com/v1 --api-key-file ~/.nanorsi/keys/provider.key
-nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
+nanorsi evolve --workspace ./tb-mini && nanorsi freeze --workspace ./tb-mini && nanorsi eval --workspace ./tb-mini
 
 # On another machine, first find which tasks can grade themselves there, then draw that machine's split:
 python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
@@ -104,25 +104,52 @@ python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health
 
 A task enters a split only if its own reference solution passes on the machine that
 runs the study: one that cannot grade its own solution cannot grade an agent. The split
-drawn on the pilot machine is committed (`splits/nano.json`, 8 / 6 / up to 12 tasks —
-8 / 6 / 10 there); train / val / test are a seeded, category-stratified draw over the
-healthy tasks and the healthy remainder is a holdout the loop never touches. The `nano`
-profile is a complete run in about two hours on one laptop; the measured costs are in
-the [design note](docs/design/minimal-rsi-v0.6.md).
+drawn on the pilot machine is committed (`splits/nano.json`, 8 / 6 / 10 tasks): train /
+val / test are a seeded, category-stratified draw over the 44 healthy tasks, and the 20
+healthy tasks left over are a holdout the loop never touches. The default `mini`
+profile (2 / 2 / 4 of those tasks, two generations) is the whole loop in 86 minutes
+on an idle laptop, measured; the study profile `nano` (the whole committed split,
+three generations) ran in 4.3–4.5 hours with the two arms side by side, which comes
+to about 3.3 hours for one arm alone by its rollouts' measured durations. Rollouts
+that never finish — the agent runs out of steps or time — cost about eleven minutes
+each and set the pace.
 
 ## Results
 
-Nothing is claimed yet on Terminal-Bench: the controlled study is the next step and
-will be published under [examples/results/](examples/results/) with its ledger, budgets
-and excluded tasks.
+The controlled study on Terminal-Bench 2.0 is published:
+[terminal-bench-v0.6](examples/results/terminal-bench-v0.6/). One MacBook Pro (M1 Pro),
+GLM-5.3 as agent and improver, Harbor 0.28.0; two arms run side by side on the same
+seed harness and the same split; every table regenerated from the ledgers.
 
-What has been measured so far (one MacBook Pro M1, GLM-5.3):
+| Harness | Test split — 10 tasks, one draw | Holdout — 20 tasks the loop never touched, one draw |
+| --- | ---: | ---: |
+| Seed | 5/10 and 4/9 (drawn once per arm) | 9/20 |
+| `iterative` final — improver frozen, one adopted edit | 7/10 (+20 pp, band −20 to +60) | 11/20 (+10 pp, band −10 to +30) |
+| `recursive` final — improver may rewrite itself, one adopted edit | 4/10 (−11 pp, band −33 to 0) | 13/19 graded (+21 pp, band +5 to +42) |
+| Harbor's own Terminus-2, same model | 7/9 graded | 7/19 graded |
 
-| Measurement | Value |
-| --- | --- |
-| Official Terminus-2 + GLM-5.3 on six short Terminal-Bench 2.0 tasks | 5 / 6 passed; 16 min for six trials at three workers |
-| One rollout on those tasks | 4–9 steps, ≈ 20 k input tokens (≈ 80 % cached), ≈ 6 k output, 2–4 min |
-| nanoRSI v0.6 on the smoke benchmark, two generations, recursive | 22 rollouts, 5 improver calls, 142 k input / 10.6 k output tokens; 209 s to evolve, 100 s to test |
+What it shows, plainly:
+
+- **It runs on a real benchmark.** Three generations per arm, 196 rollouts, every
+  score from the task's own tests, every ledger verified.
+- **The evolved harnesses gained a little; the gain is not established.** Each passed
+  four more tasks than its seed out of about thirty, in one draw each — inside the
+  band one draw of the *same* harness moves (its two seed draws disagree on 2 of 9
+  test tasks).
+- **Recursive versus iterative is not settled.** The iterative final is 30 pp ahead on
+  the test split and 10 pp behind on the holdout; and both arms' only adoption came in
+  generation 1, before the recursive improver had ever rewritten itself.
+- **The first gains were repairs of the loop's own rough edges** — a reply grammar the
+  model kept slipping out of, commands that blocked. Those were then fixed in the loop
+  itself, in the open, and the seed harness re-measured: a third of the replies had
+  been wasted, now a tenth.
+- **The reference harness does not settle it either.** Harbor's own Terminus-2, same
+  model, is ahead of the seed on the test tasks (7/9 graded) and behind it on the holdout
+  (7/19 graded): one harness, two samples of tasks, opposite orders.
+
+The default `mini` profile was run end to end on the repaired loop in **86 minutes**
+(24 rollouts, all graded) and improved nothing: both generations stalled, all three
+children tied their parent.
 
 Studies of the earlier cores stay published unchanged under
 [examples/results/](examples/results/) — including the three LAB rounds that showed why

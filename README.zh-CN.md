@@ -29,7 +29,7 @@
 nanoRSI 至于递归自改进，正如 [minimind](https://github.com/jingyaogong/minimind) 至于大模型训练：
 完整流程，一个下午能读完，一台笔记本能跑完，没有任何环节是模拟的。模型始终不变；变的是它
 周围的 harness——指令、记忆、技能、循环策略——以及改进 harness 的改进器，而改进器本身就是
-harness 的一部分。内核 14 个模块、约 1700 行纯标准库 Python；每一次 rollout、评分、改进器调用
+harness 的一部分。内核 14 个模块、约 1850 行纯标准库 Python；每一次 rollout、评分、改进器调用
 与决策都是哈希链账本里的一条事件。
 
 | 可编辑的 | 编辑如何准入 | 诚实性 |
@@ -85,9 +85,9 @@ Terminal-Bench 是业界公开衡量 harness 质量的地方：固定同一个�
 
 ```bash
 uv tool install harbor && pip install -e .        # Harbor 运行 Terminal-Bench（Apache-2.0）；需要 Docker
-python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-nano --model 你的模型 \
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-mini --model 你的模型 \
   --base-url https://api.example.com/v1 --api-key-file ~/.nanorsi/keys/provider.key
-nanorsi evolve --workspace ./tb-nano && nanorsi freeze --workspace ./tb-nano && nanorsi eval --workspace ./tb-nano
+nanorsi evolve --workspace ./tb-mini && nanorsi freeze --workspace ./tb-mini && nanorsi eval --workspace ./tb-mini
 
 # 换一台机器：先查哪些任务在那台机器上能给自己判分，再为那台机器抽划分
 python examples/benchmarks/terminal_bench/health.py --out health.json --config examples/benchmarks/terminal_bench/harbor_config.example.yaml
@@ -95,22 +95,36 @@ python examples/benchmarks/terminal_bench/prepare.py draw-splits --health health
 ```
 
 只有自身参考解在运行机器上能通过的任务才进入划分：给不了自己的解判分的任务，也给不了 agent
-判分。试点机器上抽出的划分已提交（`splits/nano.json`，8 / 6 / 至多 12 个任务，那里是 8 / 6 / 10）；
-train / val / test 是健康任务上带种子的、按类别分层的固定抽取，健康任务里剩下的那些是循环从未
-碰过的留出集。`nano` 档在一台笔记本上约两小时跑完一轮；实测成本见[设计说明](docs/design/minimal-rsi-v0.6.md)。
+判分。试点机器上抽出的划分已提交（`splits/nano.json`，8 / 6 / 10 个任务）：train / val / test 是
+44 个健康任务上带种子的、按类别分层的固定抽取，剩下的 20 个健康任务是循环从未碰过的留出集。
+默认的 `mini` 档（其中 2 / 2 / 4 个任务，两代）在空着的笔记本上实测 86 分钟跑完整个循环；实验用的
+`nano` 档（整个提交的划分，三代）两臂并排实测 4.3–4.5 小时，按 rollout 的实测时长折算，
+单臂单独跑约 3.3 小时（推算，没有单独计时）。跑不完的 rollout（agent 的
+步数或时间耗尽）一次约 11 分钟，是耗时的大头。
 
 ## 结果
 
-Terminal-Bench 上尚无结论：对照实验是下一步，结果会连同账本、预算与被排除的任务一起发布在
-[examples/results/](examples/results/)。
+Terminal-Bench 2.0 上的对照实验已发布：[terminal-bench-v0.6](examples/results/terminal-bench-v0.6/)。
+一台 MacBook Pro（M1 Pro），GLM-5.3 同时做 agent 和改进器，Harbor 0.28.0；两臂在同一个种子
+harness、同一份划分上并排运行；所有表格都由账本重新生成。
 
-目前为止实测到的（一台 MacBook Pro M1，GLM-5.3）：
+| harness | 测试集——10 个任务，单次抽样 | 留出集——循环从未碰过的 20 个任务，单次抽样 |
+| --- | ---: | ---: |
+| 种子 | 5/10 与 4/9（每臂各抽一次） | 9/20 |
+| `iterative` 终版——改进器冻结，采纳了 1 处编辑 | 7/10（+20 pp，区间 −20 到 +60） | 11/20（+10 pp，区间 −10 到 +30） |
+| `recursive` 终版——改进器可改写自己，采纳了 1 处编辑 | 4/10（−11 pp，区间 −33 到 0） | 13/19 已判（+21 pp，区间 +5 到 +42） |
+| Harbor 自带的 Terminus-2，同一模型 | 7/9 已判 | 7/19 已判 |
 
-| 测量 | 数值 |
-| --- | --- |
-| 官方 Terminus-2 + GLM-5.3，六个短 Terminal-Bench 2.0 任务 | 5 / 6 通过；三路并发全程 16 分钟 |
-| 这些任务上的单次 rollout | 4–9 步，约 2 万输入 token（约 80% 命中缓存），约 6 千输出，2–4 分钟 |
-| nanoRSI v0.6 在 smoke 基准上，两代，递归模式 | 22 次 rollout，5 次改进器调用，14.2 万输入 / 1.06 万输出 token；演化 209 秒，测试 100 秒 |
+直白地说，它表明：
+
+- **它在一个真实基准上跑通了。** 每臂三代、196 次 rollout，每个分数都来自任务自带的测试，每本账本都校验过。
+- **演化出的 harness 有一点提升；但提升尚未被证实。** 相对种子各多过 4 个任务（总数约三十个），而且各自只有一次抽样——落在了同一个 harness 单次抽样就能晃出的范围里（种子自己的两次测试集抽样在 9 个任务里有 2 个不一致）。
+- **递归与迭代谁高谁低没有定论。** 迭代终版在测试集上领先 30 pp，在留出集上落后 10 pp；而且两臂唯一一次采纳都发生在第 1 代，那时递归臂的改进器还从未改写过自己。
+- **最早的收益来自修补循环自身的毛边**——模型老是写不合规格的回复、命令会卡住。这些后来在循环里公开修掉了，种子 harness 也重测过：被浪费的回复从三分之一降到了十分之一。
+- **参考 harness 也定不了名次。** 同一个模型的 Terminus-2 在测试集任务上领先种子（7/9 已判），在留出集任务上落后于种子（7/19 已判）：同一个 harness，换一批任务，次序就反了。
+
+默认的 `mini` 档在修好的循环上完整跑了一遍，实测 **86 分钟**（24 次 rollout，全部判分），
+没有带来提升：两代都 stall，三个子代全部与父代打平。
 
 早期内核上的研究原样保留在 [examples/results/](examples/results/)——包括说明“模型的观点不能
 当选择信号”的那三轮 LAB 实验（[v0.5](examples/results/harness2-lab-nanorsi/README.md)）。

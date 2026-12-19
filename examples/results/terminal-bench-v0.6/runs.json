@@ -1,0 +1,74 @@
+{
+ "recursive": {
+  "code": "dea1cca",
+  "workers": 3,
+  "order": 1,
+  "note": "both arms ran side by side"
+ },
+ "iterative": {
+  "code": "dea1cca",
+  "workers": 3,
+  "order": 2,
+  "note": "both arms ran side by side"
+ },
+ "holdout": {
+  "code": "363616f",
+  "workers": 3,
+  "order": 3,
+  "note": "seed, recursive final and iterative final, 20 tasks each"
+ },
+ "seed-tolerant": {
+  "code": "8c2099d",
+  "workers": 3,
+  "order": 4,
+  "note": "daytime, loaded machine"
+ },
+ "mini-4-4-6": {
+  "code": "d5a2d37",
+  "workers": 3,
+  "order": 5,
+  "note": "the first default profile (4/4/6 tasks) end to end: 4 h 44 min"
+ },
+ "mini": {
+  "code": "48a78f5",
+  "workers": 3,
+  "order": 6,
+  "note": "the default profile (2/2/4 tasks) end to end"
+ },
+ "terminus2-test": {
+  "code": "363616f / 8c2099d",
+  "workers": 3,
+  "order": 7,
+  "trials": 13,
+  "minutes": 61,
+  "ungraded": 5,
+  "note": "ten test tasks, then the three the endpoint refused"
+ },
+ "terminus2-holdout": {
+  "code": "d5a2d37",
+  "workers": 3,
+  "order": 8,
+  "trials": 22,
+  "minutes": 162,
+  "ungraded": 10,
+  "note": "twenty holdout tasks and the two test tasks whose setup had failed"
+ },
+ "terminus2-holdout-rest": {
+  "code": "48a78f5",
+  "workers": 3,
+  "order": 9,
+  "trials": 10,
+  "ungraded": 4,
+  "minutes": 76,
+  "note": "the nine holdout tasks and the one test task still ungraded, with the uv cache"
+ },
+ "terminus2-holdout-rest2": {
+  "code": "8187a1c",
+  "workers": 2,
+  "order": 10,
+  "trials": 4,
+  "ungraded": 2,
+  "minutes": 85,
+  "note": "the four tasks still ungraded, after the two grading fixes"
+ }
+}

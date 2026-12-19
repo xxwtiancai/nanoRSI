@@ -1,0 +1,11 @@
+{
+ "code": "d5a2d37",
+ "workers": 3,
+ "seconds": 17074,
+ "tasks": {
+  "train": 4,
+  "val": 4,
+  "test": 6
+ },
+ "note": "22:01\u201302:46; the 1-minute load average had median 13.0, mean 16.5 and peak 124.8, the run's own containers included; 17 of 48 trials needed a second attempt because the verifier could not download uv"
+}

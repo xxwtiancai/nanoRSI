@@ -1,0 +1,9 @@
+# Knobs of the agent loop. Editable by the improver; validated against a fixed schema.
+max_steps = 60
+command_timeout_s = 300
+tool_output_chars = 6000
+recent_steps = 16
+verify_before_done = false
+loop_limit = 3
+reminder_every = 0
+reminder_text = ""

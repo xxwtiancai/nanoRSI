@@ -61,14 +61,17 @@ nanorsi eval --workspace ./tb-holdout --harness evolved=./tb-nano/harness.final 
 
 | Profile | Tasks | Generations | Rollouts | Wall-clock on one laptop, three workers |
 | --- | --- | --- | --- | --- |
-| `mini` (default) | 4 train / 4 val / 6 test | 2 | 48 | about two hours (48 rollouts at the six minutes the study measured for each) |
-| `nano` — the study profile | 8 train / 6 val / 10 test | 3 | 98 | 3.3 hours alone; 4.3 hours when the two arms ran side by side |
+| `mini` (default) | 2 train / 2 val / 4 test | 2 | 24 | 86 minutes, measured once on an idle machine (a first version twice as large took 4 h 44 min) |
+| `nano` — the study profile | 8 train / 6 val / 10 test | 3 | 98 | 4.3–4.5 hours with the two arms side by side, measured; ≈ 3.3 hours for one arm alone by its rollouts' measured durations |
 | `holdout` | the 20 healthy tasks the loop never touched | — | 20 per harness | ≈ 50 minutes per harness (the study's 60 holdout rollouts took 2 h 28 min) |
 
-`mini` takes the committed train and validation tasks on which the seed harness did not
-pass every time in the study and the first six committed test tasks; it is for watching
-the loop run end to end, not for measuring it. For the control arm, build a second
-workspace with `--mode iterative` (same split, same seed, same budgets) and run step 4 again.
+`mini` takes, among the committed train and validation tasks that the loop's harnesses
+failed in at least a third of their study draws, the two fastest of each, plus the first
+four committed test tasks; it is for watching the loop run end to end, not for measuring
+it. `prepare` also caches, once, the uv that the task verifiers install (`seed_uv.py`):
+copied into the container before a verifier runs, it spares the verifier a download that
+is intermittent on some networks. For the control arm, build a second workspace with
+`--mode iterative` (same split, same seed, same budgets) and run step 4 again.
 
 ## Why every step exists
 

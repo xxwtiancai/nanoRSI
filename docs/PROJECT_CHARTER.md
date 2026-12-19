@@ -33,8 +33,9 @@ Two tracks under one name:
 ## Constraints that define "nano"
 
 Standard library only. Core at most 2,500 lines, modules at most 300, functions at most
-50. One model for the agent and the improver. A complete run fits in about two hours on
-one laptop. Every rollout, score, improver call, generation and freeze is a hash-chained
+50. One model for the agent and the improver. The default profile completes in about an
+hour and a half on one idle laptop (86 minutes, measured); larger profiles state their
+measured durations. Every rollout, score, improver call, generation and freeze is a hash-chained
 ledger event; reports are derived views. Validation scores drive selection and are the
 only scores the improver sees. Credentials live outside the workspace.
 

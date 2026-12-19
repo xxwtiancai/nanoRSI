@@ -1,0 +1,278 @@
+{
+ "generations": [
+  {
+   "seq": 68,
+   "ts": "2026-12-19T00:09:10",
+   "event": "generation",
+   "generation": 1,
+   "mode": "recursive",
+   "parent": "seed",
+   "families": [
+    "malformed_tool_call_format",
+    "empty_observation_panic_loop",
+    "unverified_premature_done",
+    "timeout_from_overengineered_method",
+    "read_requirements_only_once"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "malformed_tool_call_format",
+     "hypothesis": "If the harness states the exact JSON action format in tool guidance and re-injects a short format reminder after repeated invalid replies, then validation passes rise because the agent never drifts into raw fences or mixed keys and stops wasting steps flailing on syntax.",
+     "expected": "Fewer/no INVALID REPLY and empty observations; no repeated near-identical retry sequences; steps spent on task work instead of syntax loops.",
+     "files": [
+      "tool_guidance.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1330,
+      "output_tokens": 625
+     },
+     "val_passed": 2.0,
+     "parent_passed": 3.0,
+     "graded_n": 4,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "empty_observation_panic_loop",
+     "hypothesis": "If the agent is told that a command exiting 0 with empty output means success-with-no-output (or all output already seen) and is capped at two retry variants before moving on, then it stops the redirection/tee/awk workaround loop and continues the actual task, so val passes rise from recovered steps.",
+     "expected": "Trajectories no longer show long alternating sequences of cat/tee/awk/wc probes on the same file; at most one confirmation probe, then the agent proceeds to the next task requirement.",
+     "files": [
+      "tool_guidance.md",
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1196,
+      "output_tokens": 512
+     },
+     "val_passed": 2.0,
+     "parent_passed": 3.0,
+     "graded_n": 4,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "961f9215de0a4c38837420025015700b5fcae2d5ec586c749ca3f087120812d9",
+   "parent_val": [
+    3.0,
+    4
+   ]
+  },
+  {
+   "seq": 126,
+   "ts": "2026-12-19T02:04:51",
+   "event": "generation",
+   "generation": 2,
+   "mode": "recursive",
+   "parent": "seed",
+   "families": [
+    "self_verification_weakened_criteria",
+    "action_format_breakdown_loop",
+    "done_step_malformed_preamble"
+   ],
+   "diagnose_error": "",
+   "self_edit": {
+    "files": [
+     "improver/lessons.md",
+     "improver/improver.md"
+    ],
+    "rationale": "Both generation-1 children underperformed the parent (2.0 vs 3.0), so the edits themselves were harmful: added instructions likely increased harness noise or conflicted with existing behavior. Record this and tighten prescribing rules: smaller edits, test against what passes already do, prefer removal/clarification over addition, and one variable per child."
+   },
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "self_verification_weakened_criteria",
+     "hypothesis": "If the agent is told to derive its verification checks from the task statement's exact stated criteria (exact values, units, scales, protocols) rather than inventing a weaker substitute, then validation passes rise because self-checks stop passing on out-of-spec outputs like unnormalized logits or wrong auth protocol.",
+     "expected": "Before `done`, trajectories show the agent running checks that mirror the task's literal acceptance criteria (exact scale/sign, exact command/protocol the test would use) and iterating when those fail, instead of an ad-hoc proxy check followed by immediate completion.",
+     "files": [
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1884,
+      "output_tokens": 357
+     },
+     "val_passed": 1.0,
+     "parent_passed": 1.0,
+     "graded_n": 2,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "action_format_breakdown_loop",
+     "hypothesis": "If the agent has a single static, concrete statement of the correct one-line JSON action syntax plus a rule to vary (never repeat) a failed command, then validation passes rise because early INVALID rejections get corrected within 1–2 steps instead of consuming the whole step budget in repeated broken variants.",
+     "expected": "Trajectories show the first malformed tool call followed by at most one or two corrections to the exact JSON form, and no runs of 10+ consecutive INVALID/repeated identical commands; more tasks reach completion within max_steps.",
+     "files": [
+      "tool_guidance.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1933,
+      "output_tokens": 468
+     },
+     "val_passed": 0.0,
+     "parent_passed": 1.0,
+     "graded_n": 2,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "9ebd82843ddf8690dc12e8c2b3fdfcfdec98a0dd6e01051bf0d9b15d4b2c4c0b",
+   "parent_val": [
+    1.0,
+    3
+   ]
+  }
+ ],
+ "accepted": [],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 6,
+    "graded": 4,
+    "mean": 0.75,
+    "ci95": [
+     0.25,
+     1.0
+    ],
+    "steps": 29.0,
+    "seconds": 3786.3
+   },
+   "final/test": {
+    "tasks": 6,
+    "graded": 6,
+    "mean": 0.6666666666666666,
+    "ci95": [
+     0.3333333333333333,
+     1.0
+    ],
+    "steps": 27.5,
+    "seconds": 2599.4
+   }
+  },
+  "versus_seed": {
+   "final/test": {
+    "n": 4,
+    "delta": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "ties": 4,
+    "losses": 0
+   }
+  },
+  "rows": [
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 7,
+  "rollouts": 48,
+  "input_tokens": 7691040,
+  "output_tokens": 370950
+ },
+ "frozen": {
+  "seq": 127,
+  "ts": "2026-12-19T02:04:51",
+  "event": "freeze",
+  "label": "seed",
+  "tree_digest": "4a66f87b33f2c26d",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 2,
+  "digest": "a4aa2326e5ed5f16e70a57e55f5fedca54a42e0d9e0c426d48971eacfd2ca646"
+ },
+ "improver_errors": [],
+ "events": 164
+}

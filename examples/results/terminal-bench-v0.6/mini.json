@@ -1,0 +1,7 @@
+{
+ "code": "48a78f5",
+ "workers": 3,
+ "seconds": 5174,
+ "tasks": {"train": 2, "val": 2, "test": 4},
+ "note": "05:47–07:13; the 1-minute load average had median 6.7 and peak 10.8, the run's own containers included; no trial needed a second attempt"
+}

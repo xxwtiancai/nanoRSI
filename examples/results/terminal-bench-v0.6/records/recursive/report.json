@@ -1,0 +1,397 @@
+{
+ "generations": [
+  {
+   "seq": 86,
+   "ts": "2026-12-18T04:11:28",
+   "event": "generation",
+   "generation": 1,
+   "mode": "recursive",
+   "parent": "seed",
+   "families": [
+    "mixed_prose_json_actions",
+    "blocking_long_commands",
+    "trusting_unverified_recovery",
+    "task_ends_without_checking_deliverable"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "HarnessError: reply must list 1-2 editable files, each followed by its fenced full content"
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "blocking_long_commands",
+     "hypothesis": "If the agent wraps every potentially long-running command in `timeout` and backgrounds servers/builds with output files, then it will no longer lose the entire step budget to one hung foreground command and validation passes will rise because tasks keep producing steps and partial results.",
+     "expected": "Trajectories show commands like `timeout 60 ...` or `nohup ... > log 2>&1 &` followed by polling with `tail`, instead of a single 300-second timeout ending the task with 0 productive steps.",
+     "files": [
+      "memory.md",
+      "tool_guidance.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1216,
+      "output_tokens": 597
+     },
+     "val_passed": 4.0,
+     "parent_passed": 2.0,
+     "graded_n": 5,
+     "adopted": true
+    }
+   ],
+   "decision": "accept",
+   "chosen": "g1/c2",
+   "digest": "894c06285f3c219d73779b5e96d5bb3fc55e19c92c7f374274eaa36544984fe7",
+   "parent_val": [
+    2.0,
+    6
+   ]
+  },
+  {
+   "seq": 174,
+   "ts": "2026-12-18T05:22:29",
+   "event": "generation",
+   "generation": 2,
+   "mode": "recursive",
+   "parent": "g1/c2",
+   "families": [
+    "non_json_action_replies",
+    "step_budget_wasted_on_reference_runs",
+    "finish_on_partial_spec",
+    "retry_loop_instead_of_alternate_path"
+   ],
+   "diagnose_error": "",
+   "self_edit": {
+    "files": [
+     "improver/lessons.md",
+     "improver/improver.md"
+    ],
+    "rationale": "Record that a tool_guidance.md edit prescribing timeout+backgrounding was adopted with a strong score, and that malformed child replies waste slots; update improver.md with the output-format guard and the retained-diagnosis rule."
+   },
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "non_json_action_replies",
+     "hypothesis": "If the agent is told (in its system prompt, reinforced by a periodic loop reminder) that every reply must be exactly one JSON action line and that any prose, markdown fences, or narration causes an INVALID REPLY that burns a step, then the agent will stop emitting prose/mush replies, parse-error cascades will disappear, and val passes rise because steps are no longer wasted on degenerate output.",
+     "expected": "Trajectories show zero 'INVALID REPLY (reply has no JSON header line)' events; every step's reply parses as a single JSON action; no garbage identifier / repeated callback-error token streams.",
+     "files": [
+      "systemprompt.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 2233,
+      "output_tokens": 722
+     },
+     "val_passed": 2.0,
+     "parent_passed": 2.0,
+     "graded_n": 4,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "step_budget_wasted_on_reference_runs",
+     "hypothesis": "If the agent is told to never launch the known-slow original workload as a full run near the end of the budget, but instead budget-check, sample, or estimate it and spend remaining steps delivering and verifying its own solution, then val passes rise because tasks stop ending at the time limit while the agent sleeps waiting on a baseline run.",
+     "expected": "No late-step 'nohup timeout 1800 ...' of the original workload or long sleep/poll loops; final steps are verification of the deliverable followed by done.",
+     "files": [
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 2139,
+      "output_tokens": 716
+     },
+     "val_passed": 3.0,
+     "parent_passed": 3.0,
+     "graded_n": 5,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "a5ec11520a3006c5c2831af070b3190d8a4a423613ea64749bbf35b3e2db90ac",
+   "parent_val": [
+    3.0,
+    5
+   ]
+  },
+  {
+   "seq": 262,
+   "ts": "2026-12-18T06:30:35",
+   "event": "generation",
+   "generation": 3,
+   "mode": "recursive",
+   "parent": "g1/c2",
+   "families": [
+    "malformed_action_replies",
+    "degenerate_output_loop_under_long_context",
+    "accepting_unverified_or_approximate_results",
+    "wasted_time_on_slow_reference_run",
+    "narrative_prepended_to_done"
+   ],
+   "diagnose_error": "",
+   "self_edit": {
+    "files": [
+     "improver/lessons.md",
+     "improver/improver.md"
+    ],
+    "rationale": "Evidence: targeted, small, tool-level edits (timeout/backgrounding in tool_guidance) got adopted and raised scores; prompt-reminder and budget-policy edits got rejected or stalled. Record that: keep edits minimal and placed in tool_guidance/memory, avoid multi-surface prompt rewrites, and guard output format (my own gen-1 child failed on invalid edit format), so I add an output contract to my own "
+   },
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "malformed_action_replies",
+     "hypothesis": "If reply-format guidance lives in tool_guidance.md as a concrete pre-send check at the decision point (before emitting each action, verify it is a single JSON object), then valid steps stop being rejected because the agent catches prose/fenced/echoed text before sending it.",
+     "expected": "Trajectories no longer contain 'INVALID REPLY (no JSON header)' steps; replies to each observation are single JSON actions even after long tool outputs.",
+     "files": [
+      "tool_guidance.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 2346,
+      "output_tokens": 703
+     },
+     "val_passed": 4.0,
+     "parent_passed": 4.0,
+     "graded_n": 6,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "degenerate_output_loop_under_long_context",
+     "hypothesis": "If the context per step stays small (lower tool_output_chars and fewer remembered steps) and the agent is told to re-query with narrow filters instead of re-issuing commands after huge/truncated outputs, then replies will not degenerate into repeated garbage tokens late in long tasks, because the context window never fills with wall-of-text tool output, so validation passes rise on long tasks that currently end 'limited'.",
+     "expected": "Fewer steps consumed by repeated identical/invalid tool calls near the end of long tasks; large outputs are truncated harder, and the agent follows up with a narrow grep/head/wc command rather than repeating the broad command; long tasks finish within the step limit instead of dying 'limited' with g",
+     "files": [
+      "tool_guidance.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 2235,
+      "output_tokens": 751
+     },
+     "val_passed": 2.0,
+     "parent_passed": 4.0,
+     "graded_n": 6,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "e3fd3eba3f88791c9a47aaa3417e10e80f6f18a98f0fde0bc0ca66047499f343",
+   "parent_val": [
+    4.0,
+    6
+   ]
+  }
+ ],
+ "accepted": [
+  {
+   "generation": 1,
+   "chosen": "g1/c2",
+   "files": [
+    "memory.md",
+    "tool_guidance.md"
+   ],
+   "hypothesis": "If the agent wraps every potentially long-running command in `timeout` and backgrounds servers/builds with output files, then it will no longer lose the entire step budget to one hung foreground command and validation passes will rise because tasks keep producing steps and partial results."
+  }
+ ],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 10,
+    "graded": 9,
+    "mean": 0.4444444444444444,
+    "ci95": [
+     0.1111111111111111,
+     0.7777777777777778
+    ],
+    "steps": 28.9,
+    "seconds": 3494.1
+   },
+   "final/test": {
+    "tasks": 10,
+    "graded": 10,
+    "mean": 0.4,
+    "ci95": [
+     0.1,
+     0.7
+    ],
+    "steps": 21.6,
+    "seconds": 3285.6
+   }
+  },
+  "versus_seed": {
+   "final/test": {
+    "n": 9,
+    "delta": -0.1111111111111111,
+    "ci95": [
+     -0.3333333333333333,
+     0.0
+    ],
+    "wins": 0,
+    "ties": 8,
+    "losses": 1
+   }
+  },
+  "rows": [
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/kv-store-grpc",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cancel-async-tasks",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-c-py",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/adaptive-rejection-sampler",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/kv-store-grpc",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cancel-async-tasks",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-c-py",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/adaptive-rejection-sampler",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 11,
+  "rollouts": 98,
+  "input_tokens": 12932303,
+  "output_tokens": 535927
+ },
+ "frozen": {
+  "seq": 263,
+  "ts": "2026-12-18T06:30:36",
+  "event": "freeze",
+  "label": "g1/c2",
+  "tree_digest": "189de8a4b68a2d0b",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 3,
+  "digest": "87275db1c1535cbdd8b2f477a06073c12f4077a486aefcde7370afa228f0c0d3"
+ },
+ "improver_errors": [
+  {
+   "name": "prescribe",
+   "error": "HarnessError: reply must list 1-2 editable files, each followed by its fenced full content"
+  }
+ ],
+ "events": 324
+}

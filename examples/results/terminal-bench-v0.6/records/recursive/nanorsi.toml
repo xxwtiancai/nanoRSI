@@ -1,0 +1,36 @@
+[experiment]
+id = "recursive"
+goal = "Make the terminal agent pass more Terminal-Bench tasks: finish tasks completely, follow every stated requirement and verify the result before finishing"
+mode = "recursive"
+generations = 3
+children = 2
+seed = 0
+
+[model]
+model = "glm-5.3"
+base_url = "https://api.z.ai/api/coding/paas/v4"
+api_key_file = "~/.nanorsi/keys/provider.key"
+max_tokens = 8192
+timeout_s = 900
+thinking = "disabled"
+temperature = 0.0
+
+[runner]
+kind = "command"
+command = ["/Users/xiongweixiao/main/OpenSource/nanoRSI/.venv/bin/python", "/Users/xiongweixiao/main/OpenSource/nanoRSI/.omx/worktrees/v06-study/examples/benchmarks/terminal_bench/runner.py"]
+timeout_s = 3000
+workers = 3
+
+[harness]
+root = "harness"
+
+[tasks]
+manifest = "tasks/manifest.json"
+
+[eval]
+command = []
+
+[budget]
+max_rollouts = 150
+max_improver_calls = 20
+max_seconds = 0

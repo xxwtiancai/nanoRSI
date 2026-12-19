@@ -1,0 +1,63 @@
+{
+ "terminal-bench/chess-best-move": {
+  "reward": 0.0
+ },
+ "terminal-bench/cobol-modernization": {
+  "reward": 0.0
+ },
+ "terminal-bench/configure-git-webserver": {
+  "reward": 0.0
+ },
+ "terminal-bench/count-dataset-tokens": {
+  "reward": 1.0
+ },
+ "terminal-bench/fix-git": {
+  "reward": 1.0
+ },
+ "terminal-bench/git-leak-recovery": {
+  "reward": 1.0
+ },
+ "terminal-bench/gpt2-codegolf": {
+  "reward": 0.0
+ },
+ "terminal-bench/headless-terminal": {
+  "reward": 0.0
+ },
+ "terminal-bench/largest-eigenval": {
+  "reward": 0.0
+ },
+ "terminal-bench/modernize-scientific-stack": {
+  "reward": 1.0
+ },
+ "terminal-bench/openssl-selfsigned-cert": {
+  "reward": 1.0
+ },
+ "terminal-bench/polyglot-rust-c": {
+  "reward": 0.0
+ },
+ "terminal-bench/pypi-server": {
+  "reward": 1.0
+ },
+ "terminal-bench/pytorch-model-cli": {
+  "reward": 0.0
+ },
+ "terminal-bench/raman-fitting": {
+  "reward": 0.0
+ },
+ "terminal-bench/torch-pipeline-parallelism": {
+  "reward": null,
+  "reason": "RateLimitError litellm.RateLimitError: RateLimitError: OpenAIException - Rate limit reached for requests"
+ },
+ "terminal-bench/torch-tensor-parallelism": {
+  "reward": 0.0
+ },
+ "terminal-bench/tune-mjcf": {
+  "reward": 0.0
+ },
+ "terminal-bench/vulnerable-secret": {
+  "reward": 1.0
+ },
+ "terminal-bench/write-compressor": {
+  "reward": 0.0
+ }
+}
