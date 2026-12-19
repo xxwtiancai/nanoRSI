@@ -6,7 +6,8 @@ from Harbor's own verifier. Run and scoring cannot be split here: the tests must
 in the container the agent just used. A trial whose verifier could not run for
 infrastructure reasons, or whose host went to sleep while the agent worked, is left
 ungraded — it is never scored zero — and gets one fresh trial. A graded trial is never
-repeated, so the retry cannot shop for a better result.
+repeated, so the retry cannot shop for a better result. A trial that passed is graded
+whatever else its logs say: its tests ran to the end.
 
 The workspace is the current directory (nanoRSI runs the command there)."""
 from __future__ import annotations
@@ -101,6 +102,8 @@ def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     error = " ".join(part for part in (own.get("error"), exception.get("exception_message")) if part)
     infra = infra_failure(trial)
     reward = ((result.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+    passed = reward is not None and reward >= 1.0
+    infra = "" if passed else infra  # a pass is a pass: a marker elsewhere in the logs does not void it
     _write(run_dir, result={"ok": not error and not exception, "finished": bool(own.get("finished")),
                             "trajectory": trajectory.read_text(encoding="utf-8", errors="replace") if trajectory.is_file() else "",
                             "usage": own.get("usage") or {}, "error": error[:400], "steps": int(own.get("steps") or 0),

@@ -90,6 +90,11 @@ class TerminalBenchRunnerTests(unittest.TestCase):
         score, calls, marker = self._run([(None, DOWNLOAD_FAILED), (None, "uvx: command not found")])
         self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, "uvx: command not found"))
 
+    def test_a_pass_is_graded_whatever_else_the_logs_say(self):
+        """The reference line met a verifier whose tests all passed beside a package-manager lock it never needed."""
+        score, calls, marker = self._run([(1.0, "E: Could not get lock /var/lib/dpkg/lock-frontend\n6 passed")])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor"], 1, None))
+
     def test_a_trial_frozen_by_a_sleeping_host_is_not_a_score(self):
         """Harbor still runs the verifier on the container the agent left; a zero from a frozen trial is not a measurement."""
         slept = {"finished": False, "error": f"{runner.HOST_SLEPT} (412 s)"}

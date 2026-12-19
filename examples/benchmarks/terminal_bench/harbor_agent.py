@@ -242,6 +242,9 @@ class PreparedTerminus2(Terminus2):
         awake = Awake()
         try:
             await super().run(instruction, environment, context)
-        finally:  # nothing of ours runs inside the reference agent; Harbor's limit may end it first
+        finally:  # nothing of ours runs inside the reference agent; Harbor's limit or the endpoint may end it first
             note_the_host(awake, self.logs_dir)
-        await prepare_verifier(environment)
+            try:
+                await prepare_verifier(environment)  # the verifier runs after the agent however the agent ended
+            except Exception as error:  # what happened to the agent must reach Harbor, whatever the preparation did
+                (self.logs_dir / "verifier-preparation.txt").write_text(f"{type(error).__name__}: {error}\n", encoding="utf-8")
