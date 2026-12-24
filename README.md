@@ -2,8 +2,8 @@
   <img src="docs/assets/brand/nanorsi-hero.png" alt="nanoRSI — Small code. Measurable change." width="100%">
 </p>
 
-<p align="center"><strong>A minimal, auditable recursive harness-improvement loop.</strong><br>
-A frozen model. An editable harness around it. A recursion that proposes, probes, contrasts and composes — and only judges after a freeze.</p>
+<p align="center"><strong>Can an agent improve its own harness while the model stays fixed?</strong><br>
+nanoRSI tests changes to prompts, memory and tool instructions. It records each decision and scores the results only after the harness is frozen.</p>
 
 <p align="center">
   <a href="https://github.com/xxwtiancai/nanoRSI/actions/workflows/ci.yml"><img src="https://github.com/xxwtiancai/nanoRSI/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,6 +20,11 @@ A frozen model. An editable harness around it. A recursion that proposes, probes
   <a href="#results">Results</a> ·
   <a href="docs/research/notes/">Research notes</a> ·
   <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <strong>Six months of ChatGPT Pro sponsored by OpenAI</strong><br>
+  Thanks to <a href="https://openai.com/form/codex-for-oss/">Codex for Open Source</a>, we’ll use Codex to develop and test nanoRSI.
 </p>
 
 ---

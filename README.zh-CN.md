@@ -2,8 +2,16 @@
   <img src="docs/assets/brand/nanorsi-hero.png" alt="nanoRSI：小内核，让改进有据可查" width="100%">
 </p>
 
-<p align="center"><strong>一个最小、可审计的递归 harness 自改进循环。</strong><br>
-模型冻结，围绕它的 harness 可编辑；递归做提案、探测、反差、组合——只在冻结之后才评分。</p>
+<p align="center"><strong>模型权重不变，智能体能自己改进运行框架吗？</strong><br>
+nanoRSI 让智能体试着修改提示词、记忆和工具使用说明，记录每次取舍，等方案冻结后再评分。</p>
+
+<p align="center">
+  <a href="https://github.com/xxwtiancai/nanoRSI/actions/workflows/ci.yml"><img src="https://github.com/xxwtiancai/nanoRSI/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime_dependencies-0-f4512c" alt="零第三方运行时依赖"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.5.0-f4512c" alt="版本 0.5.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-171717" alt="Apache-2.0 许可"></a>
+</p>
 
 <p align="center">
   <a href="README.md">English</a> ·
@@ -12,6 +20,11 @@
   <a href="#接入真实执行器">真实执行器</a> ·
   <a href="#结果">结果</a> ·
   <a href="docs/research/notes/">研究笔记</a>
+</p>
+
+<p align="center">
+  <strong>感谢 OpenAI 赞助 6 个月的 ChatGPT Pro 会员</strong><br>
+  这份支持来自 <a href="https://openai.com/form/codex-for-oss/">Codex for Open Source</a> 计划。我们将使用 Codex 开发和测试 nanoRSI。
 </p>
 
 ---
