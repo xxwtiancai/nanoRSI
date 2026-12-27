@@ -11,7 +11,17 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from nanorsi import cli, critic, harness, history, jsonloop, select, tasks
+from nanorsi import (
+    analyze,
+    cli,
+    critic,
+    harness,
+    history,
+    jsonloop,
+    propose,
+    select,
+    tasks,
+)
 from nanorsi.config import ConfigError, EvolveConfig, load
 from nanorsi.evaluate import EvalResult, TaskResult, parse_score
 from nanorsi.ledger import Ledger, LedgerError
@@ -45,6 +55,9 @@ class ConfigTests(unittest.TestCase):
 
     def test_what_a_config_may_not_say(self):
         bad = [(("eval", "command", []), "needs \\[eval\\] command"),
+               (("eval", "command", ""), "command must be a non-empty array"),
+               (("eval", "command", ["python", ""]), "command must be a non-empty array"),
+               (("eval", "command", [1]), "command must be a non-empty array"),
                (("runner", "kind", "command"), "needs \\[runner\\] command"),
                (("evolve", "explore_slots", 2), "explore_slots < candidates"),
                (("evolve", "edits_min", 5), "edits_min <= edits_max"),
@@ -67,6 +80,20 @@ class ConfigTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_reopening_an_existing_chain_ignores_blank_lines_and_continues_the_sequence(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "ledger.jsonl"
+        path.write_text(" \n\n")
+        ledger = Ledger(path)
+        self.assertEqual(ledger.verify(), 0)
+        first = ledger.append("reserved", kind="call")
+        with path.open("a") as stream:
+            stream.write(" \n")
+        reopened = Ledger(path)
+        second = reopened.append("reserved", kind="rollout")
+        self.assertEqual(second["seq"], 1)
+        self.assertEqual(reopened.verify(), 2)
+        self.assertEqual(reopened.events(), [first, second])
+
     def test_append_verify_usage_and_tamper_detection(self):
         path = Path(tempfile.mkdtemp()) / "ledger.jsonl"
         ledger = Ledger(path)
@@ -188,6 +215,43 @@ class _Scripted:
 
 
 class JsonLoopTests(unittest.TestCase):
+    def test_a_malformed_prefix_does_not_hide_the_first_valid_action(self):
+        for prefix in ("{not JSON} ", '{"bad": ', '{"bad": ' + "[" * 1200, "{" * 1200):
+            with self.subTest(prefix=prefix[:10]):
+                action = {"action": "first", "args": [{"text": 'escaped " }'}]}
+                reply = prefix + json.dumps(action) + ' {"action":"last"}'
+                self.assertEqual(jsonloop.json_object(reply), action)
+
+    def test_a_deep_complete_object_never_dispatches_an_inner_action(self):
+        reply = '{"data":' + "[" * 10000 + '{"action":"inner"}' + "]" * 10000 + "}"
+        try:
+            json.loads(reply)  # The decoder's depth limit varies across Python versions.
+        except RecursionError:
+            with self.assertRaises(RecursionError):
+                jsonloop.json_object(reply)
+        else:
+            self.assertIn("data", jsonloop.json_object(reply))
+
+    def test_trace_search_preserves_each_tools_limits_and_literal_fallback(self):
+        body = "unrelated\n[Hit " + "X" * 420 + "\n[hit again"
+        query = {"pattern": "[hit", "max_hits": 1}  # unclosed character class
+        self.assertEqual(analyze._grep(body, query), "2: [Hit " + "X" * 395 + "\n…(1 more)")
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trace.txt"
+        path.write_text(body)
+        traces = [{"task_id": task, "path": str(path)} for task in ("a", "b")]
+        expected = "\n".join(task + ":2: [Hit " + "X" * 295 for task in ("a", "b"))
+        self.assertEqual(propose._grep(traces, query), expected)
+        for search, source in ((analyze._grep, body), (propose._grep, traces)):
+            self.assertEqual(search(source, {"pattern": "absent"}), "(no match)")
+
+    def test_read_trace_returns_the_requested_window_or_names_the_missing_trace(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trace.txt"
+        path.write_text("one\ntwo\nthree")
+        traces = [{"task_id": "t", "path": str(path)}]
+        self.assertEqual(propose._read(traces, {"task_id": "t", "offset": 2, "limit": 1}), "2: two")
+        with self.assertRaisesRegex(ValueError, "no trace named 'missing'"):
+            propose._read(traces, {"task_id": "missing"})
+
     def test_the_first_balanced_object_is_found_wherever_the_model_put_it(self):
         cases = (('{"action": "a"}', {"action": "a"}),
                  ('Here it is:\n```json\n{"action": "a", "old": "{ x }"}\n```', {"action": "a", "old": "{ x }"}),

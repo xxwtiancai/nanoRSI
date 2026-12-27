@@ -79,7 +79,8 @@ def round_(session, t: int, index: dict, ids: list[str]) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     traces = analyze.build(session, _rows(session, job), index, work / "traces", e.fail_traces, e.success_traces)
     report = _analyze(session, t, traces, work, e.analyst_turns)
-    plan, edits = _plan(session, t, incumbent.S), _edits(session)
+    edits = [row for row in session.ledger.events() if row.get("event") == "edit"]
+    plan = _plan(session, t, incumbent.S, edits)
     parts = {"constitution": harness.text(session.workspace / session.config.constitution),
              "history": history.render(edits), "exploration": plan["exploration"], "report": report,
              "digests": _digests(work), "prune": history.prune_set(edits, t, e.prune_window)}
@@ -105,12 +106,13 @@ def _analyze(session, t: int, traces: list[dict], work: Path, turns: int) -> dic
     return analyze.analyze(session, traces, session.brief.get("analyst", ""),
                            json.loads(prior) if prior.strip() else {}, work, turns)
 
-def _plan(session, t: int, score: float) -> dict:
+def _plan(session, t: int, score: float, edits: list[dict]) -> dict:
     """What conditions this round's proposals: the edit budget, the stall flag and the components it
     reserves, and the floor S*."""
     e = session.config.evolve
     path = [row["incumbent_S"] for row in _rounds(session)] + [score]
-    untried = [c for c in history.K if c not in history.tried(_edits(session))]
+    tried = history.tried(edits)
+    untried = [c for c in history.K if c not in tried]
     stalled = history.stall_flag(path, t, e.stall_window, noise(session))
     return {"budget": history.budget(t, e.rounds, e.edits_min, e.edits_max), "stalled": stalled,
             "reserved": untried if stalled and e.explore_slots else [], "best": max(path),
@@ -265,9 +267,6 @@ def _rows(session, job: str) -> list[dict]:
 
 def _rounds(session) -> list[dict]:
     return sorted((row for row in session.ledger.events() if row.get("event") == "round"), key=lambda row: row["t"])
-
-def _edits(session) -> list[dict]:
-    return [row for row in session.ledger.events() if row.get("event") == "edit"]
 
 def _digests(work: Path) -> list[dict]:
     return [json.loads(path.read_text(encoding="utf-8")) for path in sorted((work / "digests").glob("*.json"))] \

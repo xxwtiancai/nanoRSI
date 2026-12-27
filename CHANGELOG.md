@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep partial token counts from winning a tie on cost. A missing input or output count leaves the task score intact. The report labels an unknown baseline cost as unavailable.
 - Align new Terminal-Bench workspaces with the [RRSI coding preset](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json). The default band is 0.017. Choose `--delta calibrate` for within-task resampling and optionally add `--calibration-runs 2` for repeated baselines.
 - Review independent declarations together. Repairs start from the last candidate and keep every attempt. The reviewer checks the cumulative diff against the parent. The default permits five repairs and 62 search role calls on `mini`.
 - Start a new workspace for this protocol. Existing ledgers retain their original measurements and decisions.

@@ -54,7 +54,7 @@ Existing folders stay intact. Choose a new one with `python demo.py another-demo
 
 ![Analyze traces, edit a candidate, check it and select the starting point for the next round](docs/assets/brand/search-loop.svg)
 
-nanoRSI implements the core search loop from [Google RRSI](https://github.com/google-research/rrsi) in under 2,500 lines of standard-library Python. The model weights stay fixed. The search can edit the [agent’s Python loop](src/nanorsi/templates/default/harness/agent.py), prompts, tools and settings.
+nanoRSI implements the core search loop from [Google RRSI](https://github.com/google-research/rrsi) in at most 2,500 lines of standard-library Python. The model weights stay fixed. The search can edit the [agent’s Python loop](src/nanorsi/templates/default/harness/agent.py), prompts, tools and settings.
 
 1. **Read the traces.** Identify recurring failures and behaviors worth keeping.
 2. **Edit a copy.** State the hypothesis behind each change. Later rounds allow fewer changes per candidate.

@@ -42,7 +42,8 @@ def _render(data: dict) -> str:
                   "[the final agent](../harness.final/policy.toml)."), ""]
     if base:
         band = "configured" if data["evolve"]["delta"] is not None else "calibrated"
-        lines.append(f"Baseline (seed harness): S = {base['S']:.4f}, C = {base['C']:.0f} tokens per trial, noise band "
+        cost = f"{base['C']:.0f} tokens per trial" if base["C"] else "unavailable"
+        lines.append(f"Baseline (seed harness): S = {base['S']:.4f}, C = {cost}, noise band "
                      f"delta = {base['delta']:.4f} ({band}).")
     frozen = data["freeze"][0] if data["freeze"] else None
     tests = [row for row in data["evaluations"] if row["split"] == "test"]

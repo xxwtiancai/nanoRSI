@@ -65,6 +65,7 @@ class RepairTests(unittest.TestCase):
         self.assertIn("nothing was changed", (self.out / "attempt3/proposer.md").read_text())
         self.assertEqual(candidate.tree["extra.md"], "Review once.\n")
         self.assertIn(CHECK["new"], candidate.tree["policy.toml"])
+        self.assertEqual(harness.read_tree(self.session.state("harness", candidate.label)), candidate.tree)
         self.assertEqual((self.out / "diff.patch").read_text(), harness.diff(harness.read_tree(self.seed), candidate.tree))
         self.smoke.assert_called_once()
 

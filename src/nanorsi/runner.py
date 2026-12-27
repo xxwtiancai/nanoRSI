@@ -21,6 +21,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 
 from . import harness
@@ -101,18 +102,29 @@ class LocalShell:
             return 124, f"command timed out after {timeout_s}s"
         return proc.returncode, (proc.stdout[-OUTPUT_LIMIT:] + proc.stderr[-OUTPUT_LIMIT:])
 
+def policy_tokens(usage: dict) -> int:
+    """Zero marks unavailable cost. A partial count must never look like a saving."""
+    prompt, output = usage.get("input_tokens"), usage.get("output_tokens")
+    if usage.get("tokens_incomplete") or type(prompt) is not int or type(output) is not int:
+        return 0
+    return prompt + output if prompt > 0 and output > 0 else 0
+
 class _Timed:
     """The model or the shell as a harness sees it: neither answers once the rollout's time is spent.
     As the model it also remembers whether the endpoint itself gave up while there was still time."""
 
     def __init__(self, inner, deadline: float):
         self._inner, self._deadline, self.failed = inner, deadline, False
+        self.tokens_incomplete = False
 
     def call(self, messages, **options):
         if time.monotonic() >= self._deadline:
             raise TimeSpent()
         try:
-            return self._inner.call(messages, deadline=self._deadline, **options)
+            text, usage = self._inner.call(messages, deadline=self._deadline, **options)
+            if not policy_tokens(usage):
+                self.tokens_incomplete = True
+            return text, usage
         except ModelError:
             self.failed = True
             raise
@@ -191,6 +203,9 @@ def launch(entry, instruction: str, harness_dir: str, timeout_s: float, model, s
         missing = [name for name in harness.FIELDS if not hasattr(result, name)]
         if missing:
             raise HarnessError(f"run(ctx) returned no {', '.join(missing)}")
+        if guard.tokens_incomplete and result.usage:
+            result = SimpleNamespace(**{name: getattr(result, name) for name in harness.FIELDS})
+            result.usage = dict(result.usage, tokens_incomplete=True)
     except TimeSpent:
         return None, TIMEOUT
     except ModelError as failure:

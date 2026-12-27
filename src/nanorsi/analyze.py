@@ -111,11 +111,7 @@ def digest(session, trace: dict, brief: str, directory: Path) -> dict:
     return result
 
 def _grep(body: str, action: dict) -> str:
-    pattern, hits = str(action.get("pattern") or ""), min(200, max(1, int(action.get("max_hits") or 30)))
-    try:
-        found = re.compile(pattern, re.IGNORECASE)
-    except re.error:
-        found = re.compile(re.escape(pattern), re.IGNORECASE)
+    found, hits = jsonloop.grep_pattern(action)
     lines = [f"{n}: {line[:400]}" for n, line in enumerate(body.splitlines(), 1) if found.search(line)]
     return "\n".join(lines[:hits]) + (f"\n…({len(lines) - hits} more)" if len(lines) > hits else "") or "(no match)"
 
@@ -150,7 +146,8 @@ def analyze(session, traces: list[dict], brief: str, prior: dict, directory: Pat
 
 def briefs(path: Path) -> dict[str, str]:
     """The domain paragraph of each role, from a file with an `## analyst` section and its likes."""
-    out, role = {}, None
+    out: dict[str, str] = {}
+    role = None
     for line in harness.text(path).splitlines():
         found = re.match(r"^##\s+(\w+)\s*$", line)
         if found:

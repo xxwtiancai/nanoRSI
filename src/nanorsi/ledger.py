@@ -22,30 +22,24 @@ class Ledger:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._tail = None  # (next seq, previous digest); the file is read in full only once per process
+        self._tail: tuple[int, str] | None = None  # next seq and previous digest for this writer
         self._lock = threading.Lock()  # concurrent rollouts append from several threads; the chain must stay serial
-
-    def _last(self) -> tuple[int, str]:
-        if self._tail is None:
-            rows = self.events()
-            self._tail = (len(rows), rows[-1]["digest"]) if rows else (0, "")
-        return self._tail
 
     def events(self) -> list[dict]:
         if not self.path.is_file():
             return []
-        rows = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                rows.append(json.loads(line))
-        return rows
+        lines = self.path.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
 
     def append(self, event: str, **fields) -> dict:
         reserved = {"seq", "ts", "event", "digest"} & set(fields)
         if reserved:
             raise LedgerError(f"ledger field(s) reserved for the chain: {sorted(reserved)}")
         with self._lock:
-            seq, previous = self._last()
+            if self._tail is None:
+                rows = self.events()
+                self._tail = (len(rows), rows[-1]["digest"] if rows else "")
+            seq, previous = self._tail
             payload = {"seq": seq, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
             record = {**payload, "digest": _digest(previous, payload)}
             with self.path.open("a", encoding="utf-8") as stream:
@@ -54,13 +48,14 @@ class Ledger:
         return record
 
     def verify(self) -> int:
+        rows = self.events()
         previous = ""
-        for index, row in enumerate(self.events()):
+        for index, row in enumerate(rows):
             digest = row.pop("digest", None)
             if row.get("seq") != index or digest != _digest(previous, row):
                 raise LedgerError(f"ledger broken at seq {index}")
             previous = digest
-        return index + 1 if self.path.is_file() and self.events() else 0
+        return len(rows)
 
     def count(self, event: str, **match) -> int:
         return sum(1 for row in self.events() if row.get("event") == event
@@ -74,10 +69,8 @@ class Ledger:
             totals["input_tokens"] += int(use.get("input_tokens") or 0)
             totals["output_tokens"] += int(use.get("output_tokens") or 0)
             if row.get("event") == "reserved":
-                if row.get("kind") == "rollout":
-                    totals["rollouts"] += 1
-                else:
-                    totals["search_calls"] += 1
+                counter = "rollouts" if row.get("kind") == "rollout" else "search_calls"
+                totals[counter] += 1
         return totals
 
     def frozen(self) -> bool:

@@ -11,48 +11,33 @@ from pathlib import Path
 
 from .model import BudgetExhausted, ModelError
 
-_FENCE = re.compile(r"```[a-zA-Z0-9_.-]*\n(.*?)```", re.DOTALL)
 RESULT_CAP = 60_000
 STOP = object()  # what a tool returns when it has ended the loop itself
 
 def json_object(text: str) -> dict:
-    """The first balanced JSON object in a reply, wherever the model put it. The bare reply is
-    searched before any fenced block, so an example quoted in prose is not taken for the call."""
-    for body in [text, *_FENCE.findall(text)]:
-        start = body.find("{")
-        while start != -1:
-            found = _balanced(body, start)
-            if found is not None:
-                try:
-                    value = json.loads(found)
-                except ValueError:
-                    value = None
-                if isinstance(value, dict):
-                    return value
-            start = body.find("{", start + 1)
+    """Find the first valid object, including inside prose, fences or a broken outer object."""
+    decoder = json.JSONDecoder()
+    for brace in re.finditer(r"\{", text):
+        try:
+            value, _ = decoder.raw_decode(text, brace.start())
+            return value
+        except ValueError:
+            continue
+        except RecursionError:
+            # Skip truncated prefixes, but never dispatch a nested action from a complete, too-deep object.
+            if _has_closing_brace(text[brace.start():]):
+                raise
     raise ModelError("reply has no JSON object")
 
-def _balanced(body: str, start: int) -> str | None:
-    """The text from `start` to the brace that closes the object it opens; strings are skipped."""
-    depth, inside, escaped = 0, False, False
-    for index in range(start, len(body)):
-        char = body[index]
-        if inside:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                inside = False
-        elif char == '"':
-            inside = True
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return body[start:index + 1]
-    return None
+def _has_closing_brace(fragment: str) -> bool:
+    """Check only brace depth outside quoted strings when the standard decoder hits its depth limit."""
+    unquoted = re.sub(r'"(?:\\.|[^"\\])*"?', "", fragment, flags=re.DOTALL)
+    depth = 0
+    for brace in re.findall(r"[{}]", unquoted):
+        depth += 1 if brace == "{" else -1
+        if depth == 0:
+            return True
+    return False
 
 def window(text: str, offset=1, limit=240) -> str:
     """Lines `offset` to `offset + limit - 1` of a text, numbered: the reading tool of every role."""
@@ -62,6 +47,15 @@ def window(text: str, offset=1, limit=240) -> str:
     if not shown:
         return f"(the text has {len(lines)} lines; nothing at offset {start})"
     return "\n".join(f"{number}: {line[:2000]}" for number, line in enumerate(shown, start))
+
+def grep_pattern(action: dict) -> tuple[re.Pattern, int]:
+    """Trace readers treat invalid regular expressions as literal text."""
+    pattern = str(action.get("pattern") or "")
+    hits = min(200, max(1, int(action.get("max_hits") or 30)))
+    try:
+        return re.compile(pattern, re.IGNORECASE), hits
+    except re.error:
+        return re.compile(re.escape(pattern), re.IGNORECASE), hits
 
 def cap(text: str, limit: int = RESULT_CAP) -> str:
     """A text too long to show whole: its head and its tail."""
@@ -105,15 +99,12 @@ def _act(text: str, tools: dict, stop: tuple[str, ...]) -> tuple[dict | None, ob
         return action, None
     if name not in tools:
         return action, f"ERROR: unknown action {name!r}"
-    return action, _apply(tools[name], action)
-
-def _apply(tool, action: dict):
     try:
-        return tool(action)
+        return action, tools[name](action)
     except BudgetExhausted:
         raise  # the budget ends the run, not the role
     except Exception as error:  # noqa: BLE001 - tool errors go back to the proposer for repair
-        return f"ERROR: {type(error).__name__}: {error}"
+        return action, f"ERROR: {type(error).__name__}: {error}"
 
 def _file(keep: Path | None, system: str, prompt: str, exchange: list[str]) -> None:
     if keep is not None:

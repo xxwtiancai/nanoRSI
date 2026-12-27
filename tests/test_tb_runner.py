@@ -14,6 +14,7 @@ from unittest import mock
 RUNNER = Path(__file__).resolve().parents[1] / "examples" / "benchmarks" / "terminal_bench" / "runner.py"
 DOWNLOAD_FAILED = "curl: (56) failed to download https://github.com/astral-sh/uv"
 spec = importlib.util.spec_from_file_location("tb_runner", RUNNER)
+assert spec is not None and spec.loader is not None
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
@@ -68,7 +69,7 @@ class TerminalBenchRunnerTests(unittest.TestCase):
             def harbor(jobs: Path, env: dict, task_dir: str, budget: int) -> str:
                 calls.append(jobs.name)
                 attempt = attempts[len(calls) - 1]
-                _trial(jobs, *attempt[:2], agent=attempt[2] if len(attempt) > 2 else None)
+                _trial(jobs, *attempt)
                 return ""
 
             with mock.patch.dict(os.environ, {"NANORSI_REQUEST": str(request)}), mock.patch.object(runner, "_harbor", harbor):
@@ -99,6 +100,44 @@ class TerminalBenchRunnerTests(unittest.TestCase):
 
     PREAMBLE = "Get:1 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]\nE: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  502  Bad Gateway\n"
     TESTS = "============================= test session starts ==============================\n"
+
+    def test_warning_flood_preserves_diagnostics_and_summary_without_copying_test_source(self):
+        failure = "===== FAILURES =====\n>   assert actual == expected\nE   AssertionError: mismatch\nE     Extra row\n"
+        warnings = "===== warnings summary =====\n" + "DeprecationWarning: old API\n" * 600
+        summary = "===== short test summary info =====\nFAILED task - AssertionError\n===== 1 failed =====\n"
+        raw = self.PREAMBLE + self.TESTS + failure + warnings + summary
+        score, calls, marker, excerpt = self._run([(0.0, raw)])
+        self.assertEqual((calls, score["reward"], marker), (["harbor"], 0.0, None))
+        self.assertIn("E   AssertionError: mismatch\nE     Extra row", excerpt)
+        self.assertNotIn("assert actual == expected", excerpt)
+        self.assertTrue(excerpt.endswith(summary))
+        self.assertLessEqual(len(excerpt), 12_000)
+
+    def test_very_long_diagnostics_leave_room_for_the_final_verdict(self):
+        raw = (self.TESTS + "===== FAILURES =====\nE   AssertionError: " + "x" * 16_000 +
+               "\n===== warnings summary =====\n" + "warning\n" * 2000 +
+               "===== short test summary info =====\nFAILED task\n")
+        score, calls, marker, excerpt = self._run([(0.0, raw)])
+        self.assertEqual((calls, score["reward"], marker), (["harbor"], 0.0, None))
+        self.assertIn("E   AssertionError:", excerpt)
+        self.assertTrue(excerpt.endswith("FAILED task\n"))
+        self.assertLessEqual(len(excerpt), 12_000)
+
+    def test_unrelated_long_logs_keep_their_tail_and_infra_checks_use_full_output(self):
+        raw = "E   not a pytest result\n" + "warning\n" * 2000
+        self.assertEqual(self._run([(0.0, raw)])[3], raw[-12_000:])
+        failure = self.TESTS + "E: Failed to fetch package\n" + raw
+        score, calls, marker, _ = self._run([(0.0, failure)] * 2)
+        self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, "E: Failed to fetch"))
+
+    def test_incomplete_pytest_sections_do_not_displace_the_tail(self):
+        failed = self.TESTS + "===== FAILURES =====\nE   AssertionError: mismatch\n"
+        warnings = "===== warnings summary =====\n" + "warning\n" * 2000
+        summary = "===== short test summary info =====\nFAILED task\n"
+        for raw in (failed + warnings, self.TESTS + warnings + summary, failed + summary,
+                    failed + "context\n" * 2000 + summary):
+            with self.subTest(size=len(raw)):
+                self.assertEqual(self._run([(0.0, raw)])[3], raw[-12_000:])
 
     def test_a_tests_phase_package_fetch_failure_is_not_a_zero(self):
         """git-multibranch, first v0.7 pilot: the test installs `expect` under `set -e`, the mirror answered 502, the

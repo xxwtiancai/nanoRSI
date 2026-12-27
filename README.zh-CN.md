@@ -54,7 +54,7 @@ python demo.py
 
 ![从执行记录分析失败，修改候选版本，检查并测试，选出下一轮的起点](docs/assets/brand/search-loop.svg)
 
-nanoRSI 用不到 2,500 行标准库 Python 实现了 [Google RRSI](https://github.com/google-research/rrsi) 的核心搜索流程。模型权重保持不变。搜索可以修改 [智能体的 Python 循环](src/nanorsi/templates/default/harness/agent.py)、提示词、工具和配置。
+nanoRSI 用不超过 2,500 行标准库 Python 实现了 [Google RRSI](https://github.com/google-research/rrsi) 的核心搜索流程。模型权重保持不变。搜索可以修改 [智能体的 Python 循环](src/nanorsi/templates/default/harness/agent.py)、提示词、工具和配置。
 
 1. **读执行记录**，找出多次失败的共同原因，也记录哪些做法有效。
 2. **改一个副本**，标明想解决什么问题。越到后期，每个候选能同时做的改动越少。

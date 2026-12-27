@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nanorsi import cli, harness
+from nanorsi import cli, harness, history
 from nanorsi.ledger import Ledger
 from nanorsi.templates import render
 from tests._stub import MARKER, StubTransport
@@ -57,6 +57,14 @@ def _evolved(test, *overrides, stub=None) -> Path:
 
 
 class LoopTests(unittest.TestCase):
+    def test_stalled_round_reserves_only_untried_components_in_order(self):
+        root = _evolved(self, ("evolve", "stall_window", 1), ("evolve", "delta", 1.0),
+                        ("evolve", "proposer_turns", 5))
+        first, second = _events(root, "round")
+        self.assertEqual(first["reserved"], [])
+        self.assertTrue(second["stalled"])
+        self.assertEqual(second["reserved"], [c for c in history.K if c != "prompt"])
+
     def test_an_improving_candidate_is_adopted_a_tied_one_is_lost_and_a_neutral_one_refused(self):
         stub = StubTransport()
         root = _workspace(self)

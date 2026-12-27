@@ -64,6 +64,22 @@ class RunFailureTests(unittest.TestCase):
         self.assertEqual((result.rewards, result.missing), ([], 1))
         self.assertEqual(self.session.ledger.usage()["input_tokens"], 0)
 
+    def test_one_partial_call_cannot_hide_in_a_multi_turn_total(self):
+        self.session.model.call.side_effect = [
+            ("first", {"input_tokens": 90, "output_tokens": 10}),
+            ("second", {"output_tokens": 5}),
+        ]
+        result, rows = self.measure("""from types import MappingProxyType, SimpleNamespace
+    _, first = ctx.model.call([])
+    _, second = ctx.model.call([])
+    usage = {key: first[key] + second.get(key, 0) for key in first}
+    return SimpleNamespace(steps=2, finished=True, trajectory='', usage=MappingProxyType(usage), error='', seconds=0)""")
+        self.assertEqual((result.rewards, result.missing), ([1.0], 0))
+        self.assertEqual(self.session.ledger.usage()["output_tokens"], 15)
+        replay = evaluate.collect("base", "seed", 1, "train", rows)
+        self.assertEqual(replay.C, 0)
+        self.assertEqual(result.tokens, [0])
+
     def test_only_a_command_runner_can_fuse_a_score(self):
         self.config.eval_command = ["true"]  # no verifier verdict this time
         self.session.model.call.side_effect = runner.TimeSpent()

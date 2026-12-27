@@ -4,7 +4,7 @@ import unittest
 
 from nanorsi import evolve, harness, history, select
 from nanorsi.config import EvolveConfig, load
-from nanorsi.evaluate import EvalError, EvalResult, TaskResult
+from nanorsi.evaluate import EvalError, EvalResult, TaskResult, collect
 from nanorsi.session import Session
 from tests.test_loop import _cli, _events, _evolved, _json, _workspace
 
@@ -73,6 +73,32 @@ class ArchiveTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_a_tie_needs_complete_token_counts_on_both_sides_to_win_on_cost(self):
+        def measured(usage):
+            row = {"task": "a", "trial": 0, "graded": True, "reward": 1, "rollout": {"usage": usage}}
+            return collect("job", "agent", 1, "train", [row])
+
+        base = measured({"input_tokens": 90, "output_tokens": 10})
+        for field in ("input_tokens", "output_tokens"):
+            for value in (None, 0, "absent"):
+                usage = {"input_tokens": 90, "output_tokens": 10}
+                if value == "absent":
+                    del usage[field]
+                else:
+                    usage[field] = value
+                partial = measured(usage)
+                for parent, child in ((base, partial), (partial, base)):
+                    with self.subTest(field=field, value=value, partial_parent=parent is partial):
+                        cand = select.Candidate("A", "r0A", ev=child)
+                        winner, (decision,) = select.select_round([cand], parent, 1, 0.017, EvolveConfig(), {})
+                        self.assertEqual((partial.S, partial.missing, decision.delta_C), (1, 0, 0))
+                        self.assertIsNone(winner)
+
+        cheaper = select.Candidate("B", "r0B", ev=measured({"input_tokens": 80, "output_tokens": 10}))
+        winner, (decision,) = select.select_round([cheaper], base, 1, 0.017, EvolveConfig(), {})
+        self.assertIs(winner, cheaper)
+        self.assertAlmostEqual(decision.delta_C, -0.1)
+
     def test_text_and_unchanged_context_do_not_earn_a_structural_novelty_bonus(self):
         prompt = harness.diff({}, {"memory.md": "Try a subagent or load skills/verification.\n"})
         before = {"agent.py": "def subagent():\n    return 1\n"}

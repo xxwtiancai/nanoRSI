@@ -92,8 +92,9 @@ def load(workspace: Path) -> Config:
     for attribute, table, key in (("harness_root", "harness", "root"), ("manifest", "tasks", "manifest"),
                                   ("briefs", "search", "briefs"), ("constitution", "search", "constitution")):
         setattr(config, attribute, str(_section(data, table, dict).get(key) or getattr(config, attribute)))
-    command = _section(data, "eval", dict).get("command", [])
-    config.eval_command = [] if command == [] else _list(command)  # empty: the runner fuses the verification
+    config.eval_command = _section(data, "eval", dict).get("command", [])
+    if config.eval_command != [] and not _command(config.eval_command):
+        raise ConfigError("[eval] command must be a non-empty array of strings")
     if config.evolve.delta == CALIBRATE:
         config.evolve.delta = None
     _check(config)
@@ -108,10 +109,7 @@ def _section(data: dict, name: str, cls):
     unknown = sorted(set(section) - set(cls.__dataclass_fields__))
     if unknown:
         raise ConfigError(f"[{name}] has unknown key(s): {', '.join(unknown)}")
-    try:
-        return cls(**section)
-    except TypeError as error:
-        raise ConfigError(f"[{name}]: {error}") from error
+    return cls(**section)
 
 def _check(config: Config) -> None:
     evolve = config.evolve
@@ -152,8 +150,3 @@ def _count(value, where: str, low: int) -> None:
 
 def _command(value) -> bool:
     return isinstance(value, list) and bool(value) and all(isinstance(part, str) and part for part in value)
-
-def _list(value) -> list[str]:
-    if not _command(value):
-        raise ConfigError("[eval] command must be a non-empty array of strings")
-    return list(value)

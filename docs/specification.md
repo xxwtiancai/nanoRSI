@@ -173,9 +173,15 @@ not enter the tried set or the yield.
 without a verdict is *missing*: it is run again once and then left out of both sums, and
 an evaluation with more than `max_missing_frac` of its trials missing never reaches the
 selection. If too many trials are missing after a freeze, the command fails without
-finalizing that score. Retrying it reuses all graded trials. When either side lacks
-complete positive token counts, the cost change is neutral so missing usage cannot
-win a tie.
+finalizing that score. Retrying it reuses all graded trials.
+
+Cost comparisons require positive input and output token counts on every graded
+trial. The built-in runner flags a trial if any model reply lacks either count,
+even when both totals are positive. Command runners that aggregate calls should
+set `usage.tokens_incomplete` to `true` in that case. The ledger retains reported
+counts and the trial keeps its reward. If either evaluation has incomplete usage,
+`C = 0` denotes unavailable cost for that evaluation and the selector uses
+`ΔC = 0`. Incomplete reporting alone cannot win a tie.
 
 The [RRSI coding preset](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json)
 uses a fixed `delta = 0.017`, `beta0 = 0.1`, `beta1 = 44.5`, and weights `0 / 15 / 0.5`.

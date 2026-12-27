@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from . import harness, history, jsonloop
@@ -50,7 +49,7 @@ class Workspace:
         return path
 
     def list_files(self) -> list[str]:
-        return sorted(harness.read_tree(self.root))
+        return sorted(self.tree())
 
     def read(self, rel, offset, limit) -> str:
         path = self._path(rel)
@@ -84,7 +83,8 @@ class Workspace:
 def propose(session, root: Path, tree: dict[str, str], traces: list[dict], parts: dict, out: Path, *, budget: int,
             reserved: list[str], draft: dict | None = None, repair: str = "", turns: int = 40) -> dict | None:
     """Start from the last draft, but always compare the full candidate to the incumbent."""
-    work, done = Workspace(root, tree, draft), {}
+    work = Workspace(root, tree, draft)
+    done: dict = {}
     tools = {
         "list_files": lambda a: "\n".join(work.list_files()) or "(empty)",
         "read_file": lambda a: work.read(a.get("path"), a.get("offset", 1), a.get("limit", 300)),
@@ -98,10 +98,7 @@ def propose(session, root: Path, tree: dict[str, str], traces: list[dict], parts
     prompt = _prompt(parts, budget, reserved, repair, work.draft)
     system = SYSTEM + "\n\n" + session.brief.get("proposer", "")
     jsonloop.ask(session, "proposer", system, prompt, tools, turns=turns, keep=out / "proposer.md")
-    if done.get("edits") is None:
-        return None
-    after = work.tree()
-    return {"edits": done["edits"], "tree": after, "diff": harness.diff(tree, after), "root": str(root)}
+    return {**done, "root": str(root)} if done else None
 
 def _finish(action: dict, work: Workspace, done: dict, budget: int, reserved: list[str]):
     edits = action.get("edits")
@@ -128,11 +125,11 @@ def _finish(action: dict, work: Workspace, done: dict, budget: int, reserved: li
         if component not in history.K:
             return f"ERROR: edit {number} has unknown component, choose from {', '.join(history.K)}"
         files = [name for name in edit.get("files", []) if isinstance(name, str)] if isinstance(edit.get("files"), list) else []
-        scope = harness.diff(work.before, tree, files) or diff  # the lines the edit says are its own, else the whole candidate
-        tagged.append({**edit, "id": str(edit["id"]), "component": history.normalize(component, scope)})
+        scope = harness.diff(work.before, tree, files) if files else diff
+        tagged.append({**edit, "id": str(edit["id"]), "component": history.normalize(component, scope or diff)})
     if reserved and not any(edit["component"] in reserved for edit in tagged):
         return f"ERROR: this candidate holds a reserved slot: at least one edit must be on {', '.join(reserved)}"
-    done["edits"] = tagged
+    done.update(edits=tagged, tree=tree, diff=diff)
     return jsonloop.STOP
 
 def _prompt(parts: dict, budget: int, reserved: list[str], repair: str, draft: dict) -> str:
@@ -156,22 +153,15 @@ def table(traces: list[dict]) -> str:
     return "\n".join(f"{t['task_id']} | reward {t['reward']} | {t['lens']} | {len(harness.text(t['path']).splitlines())} lines"
                      for t in traces)
 
-def _trace(traces: list[dict], task_id: object) -> dict:
+def _read(traces: list[dict], action: dict) -> str:
+    task_id = action.get("task_id")
     for trace in traces:
         if trace["task_id"] == task_id:
-            return trace
+            return jsonloop.window(harness.text(trace["path"]), action.get("offset", 1), action.get("limit", 300))
     raise ValueError(f"no trace named {task_id!r}; list_traces shows what there is")
 
-def _read(traces: list[dict], action: dict) -> str:
-    trace = _trace(traces, action.get("task_id"))
-    return jsonloop.window(harness.text(trace["path"]), action.get("offset", 1), action.get("limit", 300))
-
 def _grep(traces: list[dict], action: dict) -> str:
-    pattern, hits = str(action.get("pattern") or ""), min(200, max(1, int(action.get("max_hits") or 30)))
-    try:
-        found = re.compile(pattern, re.IGNORECASE)
-    except re.error:
-        found = re.compile(re.escape(pattern), re.IGNORECASE)
+    found, hits = jsonloop.grep_pattern(action)
     out = []
     for trace in traces:
         out += [f"{trace['task_id']}:{n}: {line[:300]}" for n, line in enumerate(harness.text(trace["path"]).splitlines(), 1)

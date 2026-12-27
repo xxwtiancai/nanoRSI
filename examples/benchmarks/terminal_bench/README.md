@@ -93,4 +93,6 @@ Use `--profile nano --split-file split.json` when preparing a fresh workspace. C
 | A trial has no grade | Check `infra-failure.txt`, `verifier.txt` and `harbor.log` in the trial directory under `tb/.nanorsi/evals/`. Infrastructure failures can trigger a fresh trial. Missing grades are excluded from the score. |
 | The agent misses a step | Read `trajectory.md` and the trial’s `harness/` directory. The trajectory records the prompt files and settings actually loaded. |
 
+`verifier.txt` gives the analyst up to 12,000 characters of verifier output. If pytest warnings push the entire failure section out of the tail, the runner can recover the diagnostic lines marked `E` alongside the final test summary. Harbor keeps the full log in `verifier/test-stdout.txt` under the trial directory. The excerpt has no effect on grading or retries.
+
 The [adapter](harbor_agent.py) loads the candidate’s `agent.py` on the host. The [runner](runner.py) returns the trial record and verifier score together. For an audit, keep the [search instructions](search/), generated task manifest and ledger with your results. Redact private paths and credentials before sharing.

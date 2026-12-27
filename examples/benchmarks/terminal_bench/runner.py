@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -38,6 +39,7 @@ INFRA_MARKERS = (
     "Temporary failure resolving",
 )
 TESTS_STARTED = "test session starts"  # pytest's banner: what follows it is the tests' own output
+VERIFIER_CHARS = 12_000
 APT_FETCH_FAILURES = ("E: Failed to fetch", "E: Unable to fetch some archives")
 
 
@@ -101,6 +103,28 @@ def tests_fetch_failure(text: str) -> str:
     return next((marker for marker in APT_FETCH_FAILURES if start >= 0 and marker in text[start:]), "")
 
 
+def verifier_excerpt(text: str) -> str:
+    """Recover pytest error lines when a warnings section pushes them out of the analyst's window."""
+    tail = text[-VERIFIER_CHARS:]
+    start = text.rfind(TESTS_STARTED)
+    if start < 0 or len(text) - start <= VERIFIER_CHARS:
+        return tail
+    summary = re.search(r"^=+ short test summary info =+$", tail, re.MULTILINE)
+    if not summary:
+        return tail
+    omitted = text[start:-VERIFIER_CHARS]
+    failures = re.search(r"^=+ (?:FAILURES|ERRORS) =+$", omitted, re.MULTILINE)
+    warnings = re.search(r"^=+ warnings summary =+$", omitted, re.MULTILINE)
+    if not (failures and warnings):
+        return tail
+    # Keep diagnostic lines, not the surrounding verifier source or installation output.
+    details = "\n".join(re.findall(r"^E +.*$", omitted[failures.end():warnings.start()], re.MULTILINE))
+    footer = "\n… (excerpt, pytest warnings omitted) …\n" + tail[summary.start():]
+    if not details or len(footer) >= VERIFIER_CHARS:
+        return tail
+    return details[:VERIFIER_CHARS - len(footer)] + footer
+
+
 def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     """Write result.json and — when the verifier ran — score.json. Returns the infra marker, if any."""
     trial = trial_root(jobs)
@@ -117,7 +141,7 @@ def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     tests = trial / "verifier" / "test-stdout.txt"
     if tests.is_file():  # what the tests said, for the analyst to read next to the trajectory
         said = tests.read_text(encoding="utf-8", errors="replace")
-        (run_dir / "verifier.txt").write_text(said[-12000:], encoding="utf-8")
+        (run_dir / "verifier.txt").write_text(verifier_excerpt(said), encoding="utf-8")
         infra = infra or tests_fetch_failure(said)
     reward = ((result.get("verifier_result") or {}).get("rewards") or {}).get("reward")
     passed = reward is not None and reward >= 1.0

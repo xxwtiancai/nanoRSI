@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from .runner import CRASHED, MODEL_FAILED
+from .runner import CRASHED, MODEL_FAILED, policy_tokens
 
 
 class EvalError(RuntimeError):
@@ -172,7 +172,7 @@ def collect(job: str, label: str, k: int, split: str, rows: list[dict]) -> EvalR
         if row.get("graded"):
             usage = (row.get("rollout") or {}).get("usage") or {}
             result.rewards.append(row["reward"])
-            result.tokens.append(int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
+            result.tokens.append(policy_tokens(usage))
         else:
             result.missing += 1
     return EvalResult(job, label, k, split, per_task)
