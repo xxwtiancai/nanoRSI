@@ -1,11 +1,12 @@
 """Load and validate a workspace. The search parameters follow the RRSI coding instance."""
 from __future__ import annotations
 
+import math
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-POSITIVE = ("rounds", "trials", "candidates", "edits_min", "edits_max", "prune_window", "fail_traces",
+POSITIVE = ("calibration_runs", "rounds", "trials", "candidates", "edits_min", "edits_max", "prune_window", "fail_traces",
             "success_traces", "proposer_turns", "analyst_turns")
 NON_NEGATIVE = ("stall_window", "explore_slots", "repair_rounds")
 NUMBERS = ("delta", "delta_z", "beta0", "beta1", "w_s", "w_c", "w_n", "max_missing_frac")
@@ -24,6 +25,7 @@ class EvolveConfig:
     stall_window: int = 3               # w: rounds without gain past the noise band that make a stall
     explore_slots: int = 1              # m_draft: candidates reserved for never-tried components when stalled
     delta: float | None = 0.017         # the noise band; None = estimate it from the baseline's own trials
+    calibration_runs: int = 1          # independent baseline evaluations for automatic calibration
     delta_z: float = 2.0                # z of delta = z * sd_null
     beta0: float = 0.1                  # cost rule: added tokens must be paid for by measured gain
     beta1: float = 44.5
@@ -31,7 +33,7 @@ class EvolveConfig:
     w_c: float = 15.0
     w_n: float = 0.5
     prune_window: int = 4               # n_prune
-    repair_rounds: int = 2              # critic rejections a candidate may be repaired from
+    repair_rounds: int = 5              # critic rejections a candidate may be repaired from
     fail_traces: int = 30               # n_fail_traces
     success_traces: int = 6             # n_success_traces
     max_missing_frac: float = 0.2       # more trials without a verdict than this invalidates an evaluation
@@ -121,8 +123,10 @@ def _check(config: Config) -> None:
         value = getattr(evolve, name)
         if name == "delta" and value is None:
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ConfigError(f"[evolve] {name} must be a number")
+    if evolve.delta is not None and (not 0 <= evolve.delta <= 1 or evolve.calibration_runs != 1):
+        raise ConfigError('Fixed delta must be in [0, 1]. For repeated baselines set delta = "calibrate".')
     if evolve.candidates > 8:
         raise ConfigError("[evolve] candidates must be between 1 and 8")
     if evolve.edits_min > evolve.edits_max or evolve.explore_slots >= evolve.candidates \

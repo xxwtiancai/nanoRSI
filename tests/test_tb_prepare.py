@@ -50,7 +50,7 @@ class WorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "tb"
             (root / "tasks").mkdir(parents=True)
-            args = types.SimpleNamespace(rounds=2, trials=2, candidates=2, fail_traces=6, delta="calibrate", model="m",
+            args = types.SimpleNamespace(rounds=2, trials=2, candidates=2, fail_traces=6, delta="calibrate", calibration_runs=1, model="m",
                                          base_url="http://x/v1", api_key_file="~/.nanorsi/keys/provider.key", workers=2,
                                          runner_timeout_s=3000, max_rollouts=40, max_calls=40, proxy="")
             prepare.write_config(root, args)
@@ -99,14 +99,26 @@ class PrepareCommandTests(unittest.TestCase):
         output = self.invoke(*self.args, "--candidates", "1")
         config = load(self.destination)
         self.assertEqual((config.evolve.candidates, config.evolve.explore_slots), (1, 0))
+        self.assertEqual(config.evolve.delta, 0.017)
+        self.assertEqual(config.evolve.repair_rounds, 5)
         self.assertEqual(config.experiment_id, self.destination.name)
         self.assertGreaterEqual(config.budget.max_rollouts, 44)
         self.assertEqual(len(load_tasks(self.destination, config.manifest)), 8)
         self.assertTrue((self.destination / "harness" / "agent.py").is_file())
         self.assertIn("nanorsi run --workspace", output)
 
+    def test_calibration_is_explicit_and_respects_user_budgets(self):
+        from nanorsi.config import load
+
+        for names in prepare.profile_splits("mini", COMMITTED).values():
+            for name in names:
+                self.make_task(name)
+        self.invoke(*self.args, "--delta", "calibrate", "--calibration-runs", "2", "--max-calls", "40")
+        cfg = load(self.destination)
+        self.assertEqual((cfg.evolve.delta, cfg.evolve.calibration_runs, cfg.budget.max_calls), (None, 2, 40))
+
     def test_prepare_refuses_invalid_options_before_downloading_or_creating_anything(self):
-        for option, value in [("--trials", "0"), ("--rounds", "-3"), ("--candidates", "9"), ("--delta", "nan"),
+        for option, value in [("--calibration-runs", "2"), ("--trials", "0"), ("--rounds", "-3"), ("--candidates", "9"), ("--delta", "nan"),
                               ("--api-key-file", str(self.root / "missing")), ("--split-file", str(self.key)),
                               ("--harness", str(self.root))]:
             with self.subTest(option=option), redirect_stderr(io.StringIO()) as error:

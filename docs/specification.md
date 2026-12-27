@@ -133,15 +133,21 @@ failure is treated as a crash.
    `prune_window` rounds is not positive are listed with the machinery they left in the
    incumbent.
 3. **Draft.** Each candidate gets a copy of the incumbent. The proposer reads the
-   constitution, the edit history, the report and the digests, works through
+   domain brief, variant, constitution, current source, edit history, report and digests, works through
    `list_files`, `read_file`, `edit_file`, `write_file`, `list_traces`, `read_trace` and
-   `grep_traces`, and ends with `done`, tagging every edit with its component, the failure
-   mode it targets, the tasks it should flip and a retroactive check. A tag is kept only
-   when the diff carries a sign of that component. The critic then refuses credentials,
-   references to the verifier or the run's state, the name of an evolve-set task, and — by
-   review — task knowledge, a disabled safety mechanism, bundled edits or unbounded work;
-   a refused proposal is handed back `repair_rounds` times. A dry run in a subprocess
-   under a hard timeout checks that the candidate imports, starts and ends.
+   `grep_traces`, and ends with `done`. Each edit declares `id`, `component`, `hypothesis`,
+   `targets_mode`, `predicted_affected` and `retroactive_check`. The diff must support the tag.
+   Multiple independent edits may share a candidate within its budget. The
+   [reviewer](https://github.com/google-research/rrsi/blob/59cfe48/rrsi/critic.py#L62-L102)
+   checks for undeclared changes or multiple independent mechanisms concealed in one edit.
+   Training task IDs belong in predictions and explanations. Shipping them in the agent is
+   forbidden. Other checks cover credentials, grader access, disabled safeguards, inert edits,
+   unbounded work and data carried between tasks. A review with three malformed replies fails closed.
+   A [repair](https://github.com/google-research/rrsi/blob/59cfe48/rrsi/loop.py#L498-L552)
+   starts with the last draft, declarations and objections. Up to five repairs are allowed
+   by default. Each snapshot is retained. Review compares the whole candidate to the original
+   incumbent. The ledger distinguishes `critic_reject` from an empty initial `no_proposal`.
+   A subprocess dry run then checks that the agent can import, start and finish.
 4. **Measure.** Every surviving candidate is evaluated on the whole evolve set — the train
    split — with `k` trials a task.
 5. **Select.** With `ΔS = S' − S_t` and `ΔC = (C' − C_t) / C_t`, a candidate is
@@ -169,8 +175,21 @@ an evaluation with more than `max_missing_frac` of its trials missing never reac
 selection. If too many trials are missing after a freeze, the command fails without
 finalizing that score. Retrying it reuses all graded trials. When either side lacks
 complete positive token counts, the cost change is neutral so missing usage cannot
-win a tie. The noise band `δ` is the configured value or `z · √2 · sd`, with a task's
-trial variance estimated without bias from its own rewards and never read as zero.
+win a tie.
+
+The [RRSI coding preset](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json)
+uses a fixed `delta = 0.017`, `beta0 = 0.1`, `beta1 = 44.5`, and weights `0 / 15 / 0.5`.
+Terminal-Bench workspaces use these constants by default. The reference band was set for
+178 trials. On smaller splits it is a preset only and provides no statistical guarantee.
+
+With `delta = "calibrate"` the [reference algorithm](https://github.com/google-research/rrsi/blob/59cfe48/rrsi/calibrate.py#L54-L108)
+resamples graded trials within each training task 2,000 times with seed 7. It uses
+`delta_z × √2 × population standard deviation` of the resulting means, rounded to six decimals.
+With only one trial per task this estimate is zero. With `calibration_runs` greater than one,
+the sample standard deviation of independent seed scores takes priority. If those scores
+are equal, resampling pools trials by task and scales the standard error by the square
+root of the number of runs. Only `base` sets the incumbent and feeds analysis. Additional
+`base2`, `base3`, … runs use training tasks only and count against the rollout budget.
 
 Scores come from the benchmark's own checks, never from a model's opinion. The evolve set
 may be measured freely; the `val` and `test` splits — and a `holdout` split, where the
@@ -197,8 +216,6 @@ label, split, run_dir, sandbox_dir, harness_dir) and answers `NANORSI_EVAL_RESUL
 
 - A missing trial is left out of the score rather than counted as zero: on one laptop a
   verifier that could not be installed says nothing about the harness that ran.
-- The noise band is estimated from the trials' own spread rather than bootstrapped: with
-  two trials a task, a bootstrap reads a saturated task as variance-free.
 - The dry run replaces the liveness check on a few real tasks; no evaluation is spent on it.
 - A harness is one directory and `agent.py` its one imported Python file; RRSI edits a
   Python package in a git worktree per candidate.

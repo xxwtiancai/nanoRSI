@@ -12,7 +12,7 @@
     "You are the proposer": [
       {"action": "read_file", "path": "policy.toml"},
       {"action": "edit_file", "path": "policy.toml", "old": "verify_before_done = false", "new": "verify_before_done = true"},
-      {"action": "done", "edits": [{"id": "E1", "component": "config", "files": ["policy.toml"], "hypothesis": "One reminder before stopping gives the agent a chance to produce missing files.", "retroactive_check": "The first done would have triggered a check instead of ending the run."}]}
+      {"action": "done", "edits": [{"id": "E1", "component": "config", "targets_mode": "premature_done", "predicted_affected": ["wordcount", "csv-to-json"], "files": ["policy.toml"], "hypothesis": "One reminder before stopping gives the agent a chance to produce missing files.", "retroactive_check": "The first done would have triggered a check instead of ending the run."}]}
     ],
     "You are the critic": [
       {"verdict": "accept", "reasons": ["A single bounded reminder applies to every task."]}

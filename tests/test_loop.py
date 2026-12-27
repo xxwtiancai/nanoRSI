@@ -97,8 +97,8 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(f"| 1 | 4 | 0 | {base:.4f} |", out)  # display rounds from 1, preserve zero-based ledger IDs
         self.assertIn("| r0A | 100.0% | 2/2 |", out)
-        # k = 1: delta = z * sqrt(2) * sqrt(p (1 - p) / (n k)) with p the pooled score and n the tasks
-        self.assertIn(f"delta = {2 * 2 ** 0.5 * (base * (1 - base) / 4) ** 0.5:.4f} (calibrated)", out)
+        # With a single trial per task, every within-task resample is identical.
+        self.assertIn("delta = 0.0000 (calibrated)", out)
 
     def test_a_proposal_naming_a_task_is_refused_before_any_evaluation_and_repaired(self):
         stub = StubTransport(proposer="leak")

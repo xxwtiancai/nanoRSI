@@ -384,13 +384,10 @@ class SelectTests(unittest.TestCase):
     def test_the_noise_band(self):
         mixed = EvalResult("b", "s", 2, "train", {"a": TaskResult([1.0, 0.0]), "b": TaskResult([0.0, 0.0]),
                                                   "c": TaskResult([1.0, 1.0]), "d": TaskResult([1.0, 0.0])})
-        self.assertAlmostEqual(select.calibrate(mixed, 2.0), 2 * (2 * 0.5 / 16) ** 0.5)  # two tasks flip, two never do
-        stuck = EvalResult("b", "s", 2, "train", {name: TaskResult([1.0, 1.0]) for name in "abcd"})
-        self.assertAlmostEqual(select.calibrate(stuck, 2.0), 2 * (2 * 0.25 / 16) ** 0.5)  # a saturated run is never noise-free
-        single = EvalResult("b", "s", 1, "train", {"a": TaskResult([1.0]), "b": TaskResult([0.0])})
-        self.assertAlmostEqual(select.calibrate(single, 2.0), 2 * (2 * 0.25 / 2) ** 0.5)
-        saturated = EvalResult("b", "s", 1, "train", {"a": TaskResult([1.0]), "b": TaskResult([1.0])})
-        self.assertAlmostEqual(select.calibrate(saturated, 2.0), 2 * (2 * 0.25 / 4) ** 0.5)  # k = 1 is never noise-free either
+        self.assertEqual(select.calibrate(mixed, 2.0), 0.35864)  # 2,000 resamples, seed 7
+        for samples in ([[1, 1], [1, 1]], [[1], [0]], [[1], [1]]):
+            constant = {str(i): TaskResult(trials) for i, trials in enumerate(samples)}
+            self.assertEqual(select.calibrate(EvalResult("b", "s", len(samples[0]), "train", constant), 2.0), 0.0)
         self.assertEqual(select.calibrate(EvalResult("b", "s", 2, "train", {"a": TaskResult([], [], 2)}), 2.0), 0.0)
 
 

@@ -1,5 +1,4 @@
-"""Prepare a Terminal-Bench 2.0 workspace. Start with the committed split.
-Use draw-splits only to create a custom study split from health.py results."""
+"""Prepare Terminal-Bench 2.0 using the committed split or a custom draw from health.py."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +25,7 @@ QUICK = {  # chosen from the study's train and validation outcomes and rollout t
     "val": ["password-recovery", "git-multibranch"],
 }
 QUICK_TEST = 4
-SETTINGS = {"mini": (2, 48, 40), "nano": (6, 400, 300)}  # rounds, max rollouts, max search calls
+SETTINGS = {"mini": (2, 48, 62), "nano": (6, 400, 300)}  # rounds, max rollouts, max search calls
 GOAL = ("Make the terminal agent pass more Terminal-Bench tasks: finish tasks completely, "
         "follow every stated requirement and verify the result before finishing")
 
@@ -127,6 +126,8 @@ explore_slots = {int(args.candidates > 1)}
 fail_traces = {args.fail_traces}
 success_traces = 4
 delta = {json.dumps(args.delta)}
+calibration_runs = {args.calibration_runs}
+repair_rounds = 5
 
 [model]
 model = {json.dumps(args.model, ensure_ascii=False)}
@@ -215,12 +216,14 @@ def parser_for_cli() -> argparse.ArgumentParser:
     build.add_argument("--trials", type=positive, default=2, help="trials per task and measurement")
     build.add_argument("--candidates", type=int, choices=range(1, 9), default=2, help="candidates drafted per round")
     build.add_argument("--fail-traces", type=positive, default=12, help="failed tasks whose traces the analyst reads")
-    build.add_argument("--delta", type=noise_band, default="calibrate", help='the noise band, or "calibrate" to estimate it')
+    build.add_argument("--delta", type=noise_band, default=0.017,
+                       help='RRSI coding preset (0.017), a fraction, or "calibrate" for the local seed')
+    build.add_argument("--calibration-runs", type=positive, default=1, help="baseline evaluations with --delta calibrate")
     build.add_argument("--harness", type=Path, default=HERE / "harness", help="the seed harness directory")
     build.add_argument("--workers", type=positive, default=3)
     build.add_argument("--runner-timeout-s", type=positive, default=3000)  # agent 900 + verifier 900 + setup, with margin
     build.add_argument("--max-rollouts", type=positive, help="default: 48 for mini, 400 otherwise")
-    build.add_argument("--max-calls", type=int, help="search-role calls; default: 40 for mini, 300 otherwise")
+    build.add_argument("--max-calls", type=int, help="search-role calls; default: 62 for mini, 300 otherwise")
     build.add_argument("--proxy", default="", help="proxy for task containers on this machine, e.g. http://host.docker.internal:7897")
     return parser
 
@@ -234,6 +237,8 @@ def build_workspace(args, cache: Path) -> None:
         raise ValueError("--harness must point to the seed harness directory")
     if any(path.resolve().is_relative_to(args.harness.resolve()) for path in (args.destination, args.api_key_file.expanduser())):
         raise ValueError("Keep the workspace and key file outside --harness. Its entire directory gets copied.")
+    if args.calibration_runs > 1 and args.delta != "calibrate":
+        raise ValueError("Use --delta calibrate with --calibration-runs greater than one")
     rounds, rollouts, calls = SETTINGS[args.profile]
     args.rounds = args.rounds or rounds
     args.max_rollouts = args.max_rollouts or rollouts

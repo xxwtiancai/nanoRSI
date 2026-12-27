@@ -82,8 +82,9 @@ does not claim, until a run shows it: that it improves anything.
      check. A tag is kept only where the diff carries a sign of it. The critic refuses, by
      a model-free precheck, any credential, any reference to the verifier or the run's own
      state, and the name of an evolve-set task; by review, task knowledge, a disabled
-     safety mechanism, bundled edits and unbounded work; a refused proposal is handed back
-     twice. A dry run in a subprocess under a hard timeout checks that the candidate
+     safety mechanism, undeclared edits and unbounded work. Several edits with separate
+     declarations are allowed within budget. A refusal returns the current draft and review
+     to the proposer for up to five repairs. A subprocess dry run checks that the candidate
      imports, starts and ends.
   4. *Measure.* Every surviving candidate runs the whole evolve set, `k` trials a task.
   5. *Select* (Algorithm 2). With ΔS = S′ − S and ΔC the relative change in tokens per
@@ -106,14 +107,13 @@ does not claim, until a run shows it: that it improves anything.
 | RRSI | nanoRSI v0.7 | Why |
 | --- | --- | --- |
 | A trial with no verdict counts 0 with the full denominator | It is run again once, then left out of both sums; more than 20 % missing makes an evaluation invalid | On one laptop a verifier that could not be installed says nothing about the harness that ran |
-| δ fixed per instance, or bootstrapped over trials | δ = z · √2 · sd, each task's trial variance estimated without bias from its own rewards, never below one task that flips once | With two trials a task a bootstrap reads a saturated task as variance-free, and the band collapses on a small task set |
+| Terminal-Bench 2.1 with 89 tasks and two trials each | Terminal-Bench 2.0 subsets with the same fixed coding preset or opt-in calibration | The fixed 0.017 is a reference setting. Its statistical interpretation depends on the evaluation size. See [calibration](../specification.md#scores-and-honesty). |
 | Liveness on a couple of real tasks | A dry run: import, start and end, under a hard timeout | No evaluation is spent on a candidate that cannot run |
 | A Python package edited in a git worktree per candidate | One directory; `agent.py` the one imported Python file; candidates as directory copies | A worktree per candidate and a multi-file package are more than a minimal loop needs |
 | An attribution scoreboard fed back to the proposer; domain guards | Neither, yet | Neither has been missed at this scale; both have a place in the edit event |
 
-Everything else — the round, the budget schedule, the history summaries, the stall flag
-and exploration, the prune set, the selection rule and its constants — follows the paper
-and its reference implementation.
+The current [coding configuration](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json)
+provides the selection constants. Earlier pilot settings in section 6 describe the original experiments.
 
 ## 5. What an open edit space costs, and what bounds it
 

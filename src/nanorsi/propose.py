@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import harness, history, jsonloop
 
-REQUIRED = ("hypothesis", "retroactive_check")
+REQUIRED = ("id", "component", "hypothesis", "targets_mode", "predicted_affected", "retroactive_check")
 PROMPT_CAP = 240_000
 SYSTEM = """You are the proposer of a self-improvement search. In front of you is a copy of an agent harness — the loop's code (`agent.py`), its prompts, settings and skills — and the evidence from its last evaluation: digests of where the SAME frozen model failed and what the verifier said. You change the harness so that the model solves more of the tasks like the ones it failed. What you save is what runs, unattended, on every task.
 
@@ -27,7 +27,7 @@ Each edit in `done`:
  "hypothesis": "the failure mode it targets, the mechanism, and why that mechanism would flip those tasks",
  "targets_mode": "<name of the failure mode in the report, or a new name>",
  "why_not_lower_lever": "why a cheaper lever — a setting, a line of prompt — does not fix it",
- "predicted_affected": ["<task_id>", ...],
+ "predicted_affected": ["<concrete task_id from this round's traces>", ...],
  "retroactive_check": "walk one failing trajectory: the step at which this edit changes what happens next",
  "regression_risk": "what passing behaviour it could disturb, and why it will not",
  "files": ["<the paths it changed>"]}   optional; name them when a candidate bundles edits of different kinds, so that each is judged on its own lines
@@ -37,12 +37,10 @@ An edit is one independent change that works on its own; dependent parts are one
 The loop's contract with the runner stays as it is: `run(ctx)` returns an object with the attributes it returns today, `error` begins "model call failed" only when the endpoint failed, and `agent.py` is the one Python file that is imported — other code is data, or a script the agent runs. Your code must never raise on a task: guard what can fail, degrade, and always return. Nothing in the harness may read a verifier, a reward file or the run's own state, and nothing may carry what one trial saw into the next."""
 
 class Workspace:
-    """The candidate's harness directory as the proposer sees it: it reads, writes and creates files
-    there, and nowhere else."""
-
-    def __init__(self, root: Path, before: dict[str, str]):
+    def __init__(self, root: Path, before: dict[str, str], draft: dict[str, str] | None = None):
         self.root = Path(root).resolve()
-        self.before = before
+        self.before, self.draft = before, before if draft is None else draft
+        harness.write_tree(self.draft, self.root)
 
     def _path(self, rel: object) -> Path:
         rel = str(rel or "").strip()
@@ -84,12 +82,9 @@ class Workspace:
         return harness.read_tree(self.root)
 
 def propose(session, root: Path, tree: dict[str, str], traces: list[dict], parts: dict, out: Path, *, budget: int,
-            reserved: list[str], repair: str = "", turns: int = 40) -> dict | None:
-    """One attempt at one candidate: the proposer works on a copy of the incumbent written to `root`.
-    Returns {edits, tree, diff, root} with the edits tagged and normalized, or None when it ended
-    without a usable proposal."""
-    harness.write_tree(tree, root)
-    work, done = Workspace(root, tree), {}
+            reserved: list[str], draft: dict | None = None, repair: str = "", turns: int = 40) -> dict | None:
+    """Start from the last draft, but always compare the full candidate to the incumbent."""
+    work, done = Workspace(root, tree, draft), {}
     tools = {
         "list_files": lambda a: "\n".join(work.list_files()) or "(empty)",
         "read_file": lambda a: work.read(a.get("path"), a.get("offset", 1), a.get("limit", 300)),
@@ -100,21 +95,20 @@ def propose(session, root: Path, tree: dict[str, str], traces: list[dict], parts
         "grep_traces": lambda a: _grep(traces, a),
         "done": lambda a: _finish(a, work, done, budget, reserved),
     }
-    prompt = _prompt(parts, budget, reserved, repair)
-    jsonloop.ask(session, "proposer", SYSTEM, prompt, tools, turns=turns, keep=out / "proposer.md")
+    prompt = _prompt(parts, budget, reserved, repair, work.draft)
+    system = SYSTEM + "\n\n" + session.brief.get("proposer", "")
+    jsonloop.ask(session, "proposer", system, prompt, tools, turns=turns, keep=out / "proposer.md")
     if done.get("edits") is None:
         return None
     after = work.tree()
     return {"edits": done["edits"], "tree": after, "diff": harness.diff(tree, after), "root": str(root)}
 
 def _finish(action: dict, work: Workspace, done: dict, budget: int, reserved: list[str]):
-    """The done action: the proposal counts only when the tree is valid and every edit is tagged and
-    within budget; otherwise the reason goes back to the proposer and the loop goes on."""
     edits = action.get("edits")
     if not isinstance(edits, list) or not edits:
         return "ERROR: done takes edits, a non-empty list; change the harness and tag every change"
     tree = work.tree()
-    if tree == work.before:
+    if tree == work.before or tree == work.draft:
         return "ERROR: nothing was changed"
     diff = harness.diff(work.before, tree)
     try:
@@ -127,32 +121,35 @@ def _finish(action: dict, work: Workspace, done: dict, budget: int, reserved: li
     for number, edit in enumerate(edits, 1):
         if not isinstance(edit, dict):
             return "ERROR: every edit is an object"
-        missing = [key for key in REQUIRED if not str(edit.get(key) or "").strip()]
+        missing = [key for key in REQUIRED if not edit.get(key) or not str(edit[key]).strip()]
         if missing:
             return f"ERROR: edit {number} is missing {', '.join(missing)}"
+        component = str(edit["component"]).lower()
+        if component not in history.K:
+            return f"ERROR: edit {number} has unknown component, choose from {', '.join(history.K)}"
         files = [name for name in edit.get("files", []) if isinstance(name, str)] if isinstance(edit.get("files"), list) else []
         scope = harness.diff(work.before, tree, files) or diff  # the lines the edit says are its own, else the whole candidate
-        tagged.append({**edit, "id": str(edit.get("id") or f"E{number}"),
-                       "component": history.normalize(edit.get("component"), scope)})
+        tagged.append({**edit, "id": str(edit["id"]), "component": history.normalize(component, scope)})
     if reserved and not any(edit["component"] in reserved for edit in tagged):
         return f"ERROR: this candidate holds a reserved slot: at least one edit must be on {', '.join(reserved)}"
     done["edits"] = tagged
     return jsonloop.STOP
 
-def _prompt(parts: dict, budget: int, reserved: list[str], repair: str) -> str:
+def _prompt(parts: dict, budget: int, reserved: list[str], repair: str, draft: dict) -> str:
     def shown(key: str) -> str:
         return json.dumps(parts.get(key), ensure_ascii=False, indent=1)
 
-    text = (f"{parts.get('constitution', '')}\n\n# EDIT HISTORY (most recent last; a refused or losing mechanism is "
-            f"negative evidence)\n{shown('history')}\n\n# THIS ROUND\n{parts.get('exploration', '')}\n\n"
-            f"Edit budget b_t = {budget}: bundle at most {budget} independent edit(s) in this candidate.\n"
+    text = (f"{parts.get('variant', '')}\nEdit budget b_t = {budget}: bundle at most {budget} independent edit(s) in this candidate.\n"
             + (f"{len(reserved)} candidate slot(s) this round are reserved: at least one edit must be on "
                f"{', '.join(reserved)}.\n" if reserved else "")
+            + ("\n# WHY YOUR LAST PROPOSAL WAS REFUSED\nYour previous changes are already in the working copy. "
+               "Fix only the objections, then declare ALL remaining edits against the original parent.\n" + repair if repair else "")
+            + f"\n\n{parts.get('constitution', '')}\n\n# CURRENT HARNESS SOURCE\n{jsonloop.cap(harness.dump(draft), 100_000)}"
+            + f"\n\n# EDIT HISTORY (rejected and losing edits are negative evidence)\n{shown('history')}\n\n{parts.get('exploration', '')}\n"
             + (f"\n# COMPONENTS TO PRUNE\n{shown('prune')}\n" if parts.get("prune") else "")
             + f"\n# ANALYSIS OF THE INCUMBENT'S LAST EVALUATION\n{shown('report')}\n\n# TRACE DIGESTS\n{shown('digests')}\n\n"
             "The harness directory is yours: list_files, read agent.py and what the report points at, read the trace "
-            "behind a mode you doubt, make the edits, then call done with every edit tagged."
-            + (f"\n\n# WHY YOUR LAST PROPOSAL WAS REFUSED\n{repair}" if repair else ""))
+            "behind a mode you doubt, make the edits, then call done with every edit tagged.")
     return text[:PROMPT_CAP]
 
 def table(traces: list[dict]) -> str:

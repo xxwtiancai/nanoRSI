@@ -124,6 +124,8 @@ class StubTransport:
             return json.dumps(step)
         shown = next(message["content"] for message in messages[2:] if message["role"] == "user")  # what read_file returned
         old, new = (_SEED_MEMORY, _CLEAN) if _SEED_MEMORY in shown else (_CUE, _AGAIN)
+        if "Task wordcount is one of them." in shown:
+            old, new = _LEAKY, _CLEAN
         return json.dumps({"action": "edit_file", "path": "memory.md", "old": old, "new": _LEAKY if step == "leaky" else new})
 
     def _verdict(self, messages: list, turn: int) -> str:

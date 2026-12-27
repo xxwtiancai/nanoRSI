@@ -49,18 +49,25 @@ def _fresh(path: Path) -> Path:
     return path
 
 def baseline(session, index: dict, ids: list[str]) -> None:
-    """Evaluate(H_0) once: the seed is archived and measured, and fixes the noise band when none is set."""
+    """Measure the seed. Optional repeats estimate noise without replacing the original comparator."""
     if session.ledger.count("baseline"):
         return
     seed = harness.read_tree(session.workspace / session.config.harness_root)
     harness.validate(seed)
     harness.write_tree(seed, _fresh(session.state("harness", "seed")))
-    result = measuring.evaluate(session, seed, "seed", index, ids, session.config.evolve.trials, "base", "train")
-    if result.invalid(session.config.evolve.max_missing_frac):
-        raise EvalError(f"the baseline has no verdict for {result.missing} of {result.n_expected} trials; fix the "
-                        "runner and run evolve again: only the missing trials are run again")
-    if session.config.evolve.delta is None:
-        session._record("calibrated", delta=select.calibrate(result, session.config.evolve.delta_z))
+    e = session.config.evolve
+    runs = []
+    for i in range(e.calibration_runs):
+        job = "base" if i == 0 else f"base{i + 1}"
+        measured = measuring.evaluate(session, seed, "seed", index, ids, e.trials, job, "train")
+        if measured.invalid(e.max_missing_frac):
+            raise EvalError(f"baseline {job} has {measured.missing}/{measured.n_expected} ungraded trials. "
+                            "Fix the runner and resume to retry missing trials.")
+        runs.append(measured)
+    result = runs[0]
+    if e.delta is None:
+        session._record("calibrated", delta=select.calibrate(result, e.delta_z, *runs[1:]), z=e.delta_z,
+                        jobs=[r.job for r in runs], scores=[r.S for r in runs])
     session._record("baseline", harness="seed", tree_digest=harness.digest(seed), S=round(result.S, 6),
                     C=round(result.C, 1), missing=result.missing, delta=noise(session))
 
@@ -114,22 +121,25 @@ def _draft(session, t: int, variant: str, directory: Path, traces: list[dict], p
     """One candidate: proposed, screened and dried — or stopped at a gate, with the reason kept."""
     cand = select.Candidate(variant, f"r{t}{variant}")
     _fresh(out).mkdir(parents=True)
+    parts = {**parts, "variant": f"Draft variant {variant} of round {t}. Variants start independently from the same parent."}
     try:
         proposal, verdict = _admitted(session, directory, traces, parts, out, plan["budget"], reserved)
     except SearchFailed as failure:
         cand.gate_failure, cand.detail = "search_failed", str(failure)[:600]
         return cand
     if proposal is None:
-        cand.gate_failure = "no_proposal"
-        cand.detail = (verdict or {}).get("repair") or "the proposer ended without a usable proposal"
+        cand.gate_failure, cand.detail = "no_proposal", "the proposer ended without a usable proposal"
         return cand
     cand.edits, cand.tree = proposal["edits"], proposal["tree"]
+    cand.detail = "; ".join(verdict["reasons"])[:300] or verdict.get("repair", "")
+    (out / "diff.patch").write_text(proposal["diff"], encoding="utf-8")
+    if not verdict["ok"]:
+        cand.gate_failure, cand.detail = "critic_reject", cand.detail or "critic refused the proposal"
+        return cand
     cand.job = f"{cand.label}-{harness.digest(cand.tree)}"
-    cand.detail = "; ".join(verdict["reasons"])[:300]
     smoke = runner.dry_run(Path(proposal["root"]))
     gates = {"critic": verdict, "smoke": smoke, "edits": cand.edits}
     (out / "gates.json").write_text(json.dumps(gates, ensure_ascii=False, indent=1), encoding="utf-8")
-    (out / "diff.patch").write_text(proposal["diff"], encoding="utf-8")
     if not smoke["ok"]:
         cand.gate_failure, cand.detail = "smoke_fail", smoke["error"]
         return cand
@@ -138,22 +148,26 @@ def _draft(session, t: int, variant: str, directory: Path, traces: list[dict], p
 
 def _admitted(session, directory: Path, traces: list[dict], parts: dict, out: Path, budget: int,
               reserved: list[str]) -> tuple:
-    """Propose and screen, repairing a refused proposal while repair rounds remain: (proposal,
-    verdict), or (None, the last verdict) when nothing was admitted."""
-    before = harness.read_tree(directory)
-    repair, verdict = "", None
+    """Repair the last reviewed tree. Each attempt keeps its own files and the original comparison base."""
+    before, previous, verdict, repair = harness.read_tree(directory), None, None, ""
     for attempt in range(session.config.evolve.repair_rounds + 1):
         room = out / f"attempt{attempt + 1}"
-        # the working copy is a directory of its own: the transcript beside it is not part of the harness
-        proposal = propose.propose(session, room / "harness", before, traces, parts, room, budget=budget,
-                                   reserved=reserved, repair=repair, turns=session.config.evolve.proposer_turns)
+        try:
+            proposal = propose.propose(session, room / "harness", before, traces, parts, room, budget=budget,
+                                       reserved=reserved, repair=repair, turns=session.config.evolve.proposer_turns,
+                                       draft=previous["tree"] if previous else before)
+        except SearchFailed:
+            if previous is None:
+                raise
+            break
         if proposal is None:
-            return None, verdict
+            break
+        previous = proposal
         verdict = critic.screen(session, proposal, session.brief.get("critic", ""), room)
         if verdict["ok"]:
-            return proposal, verdict
-        repair = "\n".join(verdict["reasons"]) + (f"\n{verdict['repair']}" if verdict.get("repair") else "")
-    return None, verdict
+            break
+        repair = json.dumps({**verdict, "your_declared_edits": proposal["edits"]}, ensure_ascii=False)
+    return previous, verdict
 
 def _measure(session, cand: select.Candidate, index: dict, ids: list[str]) -> None:
     """Evaluate a surviving candidate on the whole evolve set; an evaluation with too many verdictless

@@ -1,20 +1,9 @@
-"""Algorithm 2 of the paper, the selection side, as pure functions.
-
-For every screened candidate H' with measurement (S', C'):
-
-    Delta S = S' - S_t,   Delta C = (C' - C_t) / C_t
-    c = [Delta C <= beta0 + beta1 * Delta S]           if Delta S > delta   (token budget)
-        [w_s * Delta S - w_c * Delta C + w_n * nu > 0] otherwise
-    admissible  iff  S' >= S* - delta  and  c
-    H_{t+1} = argmax over admissible H' of S',  or H_t when none is admissible
-    S*       = max(S*, S_{t+1})
-
-So a candidate can never walk the line downhill through regressions small enough to look
-like noise, a real gain must pay for the tokens it adds, and a gain inside the band survives
-only by saving tokens or by landing a structural component the incumbent has never had."""
+"""RRSI Algorithm 2 and calibration. See docs/specification.md for the rules."""
 from __future__ import annotations
 
 import math
+import random
+import statistics
 from dataclasses import dataclass, field
 
 from . import history
@@ -86,26 +75,22 @@ def select_round(cands: list[Candidate], incumbent: EvalResult, best: float, del
     ranked = [(d.S, cand) for cand, d in zip(cands, decisions, strict=True) if d.admissible and d.S is not None]
     return (max(ranked, key=lambda pair: pair[0])[1] if ranked else None), decisions
 
-def calibrate(ev: EvalResult, z: float) -> float:
-    """delta = z * sd_null, the band in which a change of S is read as noise.
-
-    sd_null is the standard deviation of the difference between two evaluations of the SAME
-    harness, which is sqrt(2) times that of one. With k Bernoulli trials per task an unbiased
-    estimate of a task's trial variance is p(1-p) k / (k-1). A run in which every task scored
-    the same on every trial is not read as noise-free: the band is never smaller than one task
-    at chance would make it. RRSI bootstraps over trials instead; with k = 2 that reads a
-    saturated task as variance-free, which on a small task set would make the band collapse."""
-    tasks = [result for result in ev.per_task.values() if result.rewards]
-    if not tasks:
+def calibrate(ev: EvalResult, z: float, *repeats: EvalResult) -> float:
+    """RRSI calibrate.py: repeated seed scores, falling back to within-task resampling."""
+    runs = (ev, *repeats)
+    if repeats:
+        spread = statistics.stdev(run.S for run in runs)
+        if spread:
+            return round(z * (spread * math.sqrt(2)), 6)
+    # Keep each task's number of graded trials and their original order. Every trial has unit weight.
+    pooled: dict[str, list[float]] = {}
+    for run in runs:
+        for task, result in run.per_task.items():
+            pooled.setdefault(task, []).extend(result.rewards)
+    count = sum(map(len, pooled.values()))
+    if not count:
         return 0.0
-    n, k = len(tasks), ev.k
-    if k < 2:
-        pooled = sum(sum(t.rewards) for t in tasks) / sum(len(t.rewards) for t in tasks)
-        variance = max(pooled * (1 - pooled) / (n * k), 0.25 / (n * n * k))
-    else:
-        variance = max(sum(_spread(t.rewards) for t in tasks) / (n * n * (k - 1)), 0.25 / (n * n * (k - 1)))
-    return z * math.sqrt(2.0 * variance)
-
-def _spread(rewards: list[float]) -> float:
-    mean = sum(rewards) / len(rewards)
-    return mean * (1 - mean)
+    rng = random.Random(7)
+    samples = (sum(rng.choice(values) for values in pooled.values() for _ in values) / count for _ in range(2000))
+    sd_null = math.sqrt(2) * statistics.pstdev(samples) * math.sqrt(sum(run.k for run in runs) / ev.k)
+    return round(z * sd_null, 6)

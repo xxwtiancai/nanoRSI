@@ -8,7 +8,7 @@ trials = 1             # k trials per task and candidate
 candidates = 2         # m candidates per round
 fail_traces = 4        # traces of failed tasks the analyst reads
 success_traces = 2     # traces of passed tasks it reads, to know what must keep working
-delta = "calibrate"    # the noise band, estimated from the baseline's own trials
+delta = "calibrate"    # within-task bootstrap gives zero at one trial per task
 
 [model]
 model = "configure-your-model"

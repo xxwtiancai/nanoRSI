@@ -43,6 +43,21 @@ Pass `--profile nano` to `prepare` to run the larger study. Each profile default
 
 For a smaller first run, add `--rounds 1 --candidates 1` to `prepare`. To reduce simultaneous work, add `--workers 1`. See `python examples/benchmarks/terminal_bench/prepare.py prepare --help` for budget options.
 
+### Selection settings
+
+The default follows [Google RRSI's coding configuration](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json).
+It allows five repairs per candidate and fixes the noise band at `0.017`. Google used 178 trials per evaluation.
+On `mini`, one extra pass out of four changes the score by 0.25. Passing this rule alone cannot establish a reliable gain.
+
+Choose settings **before** the run. For local noise estimates, add `--delta calibrate` to `prepare`.
+To measure the unchanged seed twice, add `--delta calibrate --calibration-runs 2`. Each extra baseline
+uses four more rollouts on `mini` or sixteen on `nano` at default trial counts. With a single trial per task,
+within-task resampling gives a zero band. The [specification](../../../docs/specification.md#scores-and-honesty)
+explains the estimator and fallback.
+
+The `mini` search budget now allows 62 role calls to accommodate repairs. One role call may make many model requests.
+Use `--max-calls` to set a lower cap. Start a fresh workspace when changing search settings.
+
 ### Optional evaluation
 
 The search never reads val, test or holdout results. After freezing, each harness can be scored once on each of these splits. The following commands use the remaining rollout budget. Only the `nano` profile includes the extra holdout tasks from the published split.
