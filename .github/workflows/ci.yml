@@ -51,8 +51,10 @@ jobs:
         run: |
           .wheel-venv/bin/nanorsi new ./wheel-lab
           test -f ./wheel-lab/harness/systemprompt.md
+          test -f ./wheel-lab/harness/policy.toml
+          test -f ./wheel-lab/harness/improver/improver.md
           test -f ./wheel-lab/tasks/manifest.json
-          test -f ./wheel-lab/judge/judge.py
+          test -f ./wheel-lab/eval/evaluate.py
           echo ci-offline-key > ./ci.key
           .wheel-venv/bin/nanorsi configure --workspace ./wheel-lab --model offline-ci --base-url http://127.0.0.1:8000/v1 --api-key-file ./ci.key
           .wheel-venv/bin/nanorsi doctor --workspace ./wheel-lab

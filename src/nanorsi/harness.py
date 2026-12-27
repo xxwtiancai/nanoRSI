@@ -1,19 +1,32 @@
-"""The editable harness surface: a small tree of text components around a frozen model.
+"""The editable harness: everything about the system that is not the frozen model.
 
-Six of the paper's eight components are kept — four always-on text files, on-demand
-skills and deterministic helper scripts; subagents and plugins need a host runtime
-nano does not ship. A harness is a plain dict {relative path: text}."""
+The agent side is what the agent reads at run time — the four always-on files,
+on-demand skills, helper scripts — plus `policy.toml`, the knobs of the agent loop.
+`improver/improver.md` and `improver/lessons.md` are the improver's own instructions
+and what it has learned about improving; they sit in the same tree and pass the same
+gate, which is what makes the loop recursive rather than iterative. A harness is a
+plain dict {relative path: text}."""
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 ALWAYS_ON = ("systemprompt.md", "guardrails.md", "memory.md", "tool_guidance.md")
+POLICY = "policy.toml"
+IMPROVER_PROMPT = "improver/improver.md"
+IMPROVER_LESSONS = "improver/lessons.md"
+IMPROVER = (IMPROVER_PROMPT, IMPROVER_LESSONS)
 SKILL_DIR = "skills"
 SCRIPT_DIR = "scripts"
 ALWAYS_ON_MAX_CHARS = 24_000
-_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-_COMPONENT = re.compile(r"^(systemprompt|guardrails|memory|tool_guidance)\.md$|^skills/[a-z0-9][a-z0-9_-]*/SKILL\.md$|^scripts/[a-z0-9][a-z0-9_-]*\.py$")
+POLICY_DEFAULTS = {"max_steps": 40, "command_timeout_s": 120, "tool_output_chars": 4000, "recent_steps": 12,
+                   "verify_before_done": False, "loop_limit": 3, "reminder_every": 0, "reminder_text": ""}
+POLICY_RANGES = {"max_steps": (1, 200), "command_timeout_s": (5, 3600), "tool_output_chars": (200, 40_000),
+                 "recent_steps": (2, 100), "loop_limit": (0, 20), "reminder_every": (0, 100)}
+_COMPONENT = re.compile(r"^(systemprompt|guardrails|memory|tool_guidance)\.md$|^policy\.toml$"
+                        r"|^improver/(improver|lessons)\.md$|^skills/[a-z0-9][a-z0-9_-]*/SKILL\.md$"
+                        r"|^scripts/[a-z0-9][a-z0-9_-]*\.(py|sh)$")
 
 
 class HarnessError(ValueError):
@@ -41,8 +54,36 @@ def write_tree(tree: dict[str, str], root: Path) -> Path:
     return root
 
 
+def validate_policy(data: object) -> dict:
+    """Return the policy with defaults filled in, or raise. Unknown keys and out-of-range values are rejected."""
+    if not isinstance(data, dict):
+        raise HarnessError("policy.toml must be a table of settings")
+    if set(data) - set(POLICY_DEFAULTS):
+        raise HarnessError(f"unknown policy keys: {sorted(set(data) - set(POLICY_DEFAULTS))}")
+    merged = dict(POLICY_DEFAULTS)
+    for key, value in data.items():
+        default = POLICY_DEFAULTS[key]
+        if isinstance(default, bool):
+            if not isinstance(value, bool):
+                raise HarnessError(f"policy {key} must be true or false")
+        elif key == "reminder_text":
+            if not isinstance(value, str) or len(value) > 2000:
+                raise HarnessError("policy reminder_text must be text of at most 2000 chars")
+        else:
+            low, high = POLICY_RANGES[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                raise HarnessError(f"policy {key} must be an integer between {low} and {high}")
+        merged[key] = value
+    return merged
+
+
+def policy(tree: dict[str, str]) -> dict:
+    """The agent loop settings of a validated harness tree."""
+    return validate_policy(tomllib.loads(tree.get(POLICY, "")))
+
+
 def validate(tree: dict[str, str]) -> None:
-    """Reject paths off the surface, empty always-on sets and over-long context."""
+    """Reject paths off the surface, empty always-on sets, over-long context and bad policy or improver text."""
     if not any(name in tree and tree[name].strip() for name in ALWAYS_ON):
         raise HarnessError("harness needs at least one non-empty always-on component")
     for rel in tree:
@@ -54,6 +95,10 @@ def validate(tree: dict[str, str]) -> None:
     for rel, body in tree.items():
         if rel.startswith(SKILL_DIR + "/") and not body.strip().startswith("---") and "\n" not in body.strip():
             raise HarnessError(f"skill {rel} needs a description line")
+        if rel in IMPROVER and not body.strip():
+            raise HarnessError(f"{rel} may be absent but not empty")
+    if POLICY in tree:
+        policy(tree)
 
 
 def diff_summary(before: dict[str, str], after: dict[str, str]) -> dict[str, list[str]]:
@@ -82,18 +127,24 @@ def skill_index(tree: dict[str, str]) -> list[tuple[str, str]]:
 
 
 def render_always_on(tree: dict[str, str]) -> str:
-    """The text a task executor sees before the task: always-on files plus a skill
-    index and the helper-script roster. Skills themselves load on demand."""
+    """The text the agent sees before the task: always-on files plus a skill index and
+    the helper-script roster. Skills themselves load on demand."""
     parts = [tree[name].strip() for name in ALWAYS_ON if tree.get(name, "").strip()]
     skills = skill_index(tree)
     if skills:
-        parts.append("# AVAILABLE SKILLS\nRead `skills/<name>/SKILL.md` when the situation matches:\n"
+        parts.append("# AVAILABLE SKILLS\nLoad one with the `load_skill` action when the situation matches:\n"
                      + "\n".join(f"- `{name}`: {desc}" for name, desc in skills))
     scripts = sorted(rel.split("/")[-1] for rel in tree if rel.startswith(SCRIPT_DIR + "/"))
     if scripts:
-        parts.append("# HELPER SCRIPTS\nAvailable under `scripts/`, run with `python3 scripts/<name>`: "
+        parts.append("# HELPER SCRIPTS\nUnder the harness directory, run with `python3 <harness>/scripts/<name>`: "
                      + ", ".join(scripts))
     return "\n\n---\n\n".join(parts)
+
+
+def render_improver(tree: dict[str, str]) -> str:
+    """The improver's own editable instructions and lessons, as it reads them."""
+    parts = [f"# {rel}\n{tree[rel].strip()}" for rel in IMPROVER if tree.get(rel, "").strip()]
+    return "\n\n".join(parts)
 
 
 def apply_edit(tree: dict[str, str], component: str, body: str | None) -> dict[str, str]:
@@ -109,6 +160,7 @@ def apply_edit(tree: dict[str, str], component: str, body: str | None) -> dict[s
     return updated
 
 
-def describe(tree: dict[str, str]) -> str:
-    """Full harness listing for the improver's context window."""
-    return "\n\n".join(f"=== {rel} ===\n{body.rstrip()}" for rel, body in sorted(tree.items()))
+def describe(tree: dict[str, str], side: str = "all") -> str:
+    """Harness listing for the improver's context window: the whole tree or only the agent side."""
+    return "\n\n".join(f"=== {rel} ===\n{body.rstrip()}" for rel, body in sorted(tree.items())
+                       if side == "all" or not rel.startswith("improver/"))

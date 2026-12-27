@@ -1,0 +1,252 @@
+{
+ "adaptive-rejection-sampler": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "build-cython-ext": {
+  "error": null,
+  "reward": 0.0,
+  "solution_exit_code": 0
+ },
+ "build-pmars": {
+  "error": null,
+  "reward": 0.0,
+  "solution_exit_code": 100
+ },
+ "cancel-async-tasks": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "chess-best-move": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "cobol-modernization": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "configure-git-webserver": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "count-dataset-tokens": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "crack-7z-hash": {
+  "error": "Agent execution timed out after 900.0 seconds",
+  "reward": 0.0,
+  "solution_exit_code": null
+ },
+ "db-wal-recovery": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "extract-elf": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "fix-code-vulnerability": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "fix-git": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "gcode-to-text": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "git-leak-recovery": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "git-multibranch": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 127
+ },
+ "gpt2-codegolf": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "headless-terminal": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "hf-model-inference": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 1
+ },
+ "kv-store-grpc": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "largest-eigenval": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "log-summary-date-ranges": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "make-doom-for-mips": {
+  "error": null,
+  "reward": 0.0,
+  "solution_exit_code": 2
+ },
+ "merge-diff-arc-agi-task": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "model-extraction-relu-logits": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "modernize-scientific-stack": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "multi-source-data-merger": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "nginx-request-logging": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "openssl-selfsigned-cert": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "overfull-hbox": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "password-recovery": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "polyglot-c-py": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "polyglot-rust-c": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "prove-plus-comm": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "pypi-server": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "pytorch-model-cli": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "qemu-alpine-ssh": {
+  "error": null,
+  "reward": 0.0,
+  "solution_exit_code": 1
+ },
+ "qemu-startup": {
+  "error": null,
+  "reward": 0.0,
+  "solution_exit_code": 0
+ },
+ "query-optimize": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "raman-fitting": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "regex-log": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "sanitize-git-repo": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "sparql-university": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "sqlite-db-truncate": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "sqlite-with-gcov": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "torch-pipeline-parallelism": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "torch-tensor-parallelism": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "tune-mjcf": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "vulnerable-secret": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ },
+ "write-compressor": {
+  "error": null,
+  "reward": 1.0,
+  "solution_exit_code": 0
+ }
+}

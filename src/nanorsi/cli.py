@@ -1,4 +1,4 @@
-"""Command line: new → configure → evolve → freeze → judge → report / verify / doctor."""
+"""Command line: new → configure → evolve → freeze → eval → report / verify / doctor."""
 from __future__ import annotations
 
 import argparse
@@ -7,10 +7,13 @@ import re
 import sys
 from pathlib import Path
 
-from . import harness, judge, recursion, report, tasks, templates
+from . import evolve as loop, harness, report, scoring, tasks, templates
 from .config import ConfigError, load_config
 from .ledger import Ledger, LedgerError
 from .model import Model, ModelError
+
+FINAL_ROOT = "harness.final"
+_TRANSPORT = None  # test seam: a scripted endpoint so offline runs never reach the network
 
 
 def _workspace(args) -> Path:
@@ -56,68 +59,109 @@ def _open(args):
 
 
 def _model(config) -> Model:
-    return Model(config.model)
+    return Model(config.model, transport=_TRANSPORT)
+
+
+def _seed(root: Path, config, ledger, all_tasks: list[dict]) -> dict:
+    """The seed harness. On the first run it and the splits are pinned in the ledger; after that they may not change."""
+    tree = harness.read_tree(root / config.harness_root)
+    harness.validate(tree)
+    if config.experiment.mode == "recursive" and harness.IMPROVER_PROMPT not in tree:
+        raise ConfigError(f"recursive mode needs {harness.IMPROVER_PROMPT} in the seed harness")
+    digest, splits = loop.tree_digest(tree), tasks.split_ids(all_tasks)
+    configured = [row for row in ledger.events() if row.get("event") == "configured"]
+    if configured:
+        if configured[0]["seed_digest"] != digest:
+            raise LedgerError("the seed harness changed after the run started; restore it or start a new workspace")
+        if configured[0]["splits"] != splits:
+            raise LedgerError("task splits changed after the run started; restore the manifest or start a new workspace")
+    else:
+        ledger.append("configured", experiment=config.experiment_id, goal=config.goal, mode=config.experiment.mode,
+                      generations=config.experiment.generations, children=config.experiment.children,
+                      seed=config.experiment.seed, model=config.model.model, runner=config.runner.kind,
+                      seed_digest=digest, splits=splits, harness=sorted(tree))
+    return tree
 
 
 def cmd_evolve(args) -> dict:
     root, config, ledger = _open(args)
+    ledger.verify()
     if ledger.frozen():
         raise LedgerError("workspace is frozen; create a new workspace to evolve further")
-    ledger.verify()
     all_tasks = tasks.load_tasks(root, config.tasks_manifest)
-    chosen_tasks = tasks.select_tasks(all_tasks, args.tasks.split(",") if args.tasks else None, args.max_tasks)
-    done = {row["task"] for row in ledger.events() if row.get("event") == "task_done"}
-    base = harness.read_tree(root / config.harness_root)
-    harness.validate(base)
-    model = _model(config)
-    session = recursion.Session(config, model, root, ledger)
-    if not ledger.events():
-        ledger.append("configured", experiment=config.experiment_id, mode=config.mode, k=config.k, seed=config.seed,
-                      model=config.model.model, runner=config.runner.kind, harness=sorted(base), tasks=[t["task_id"] for t in all_tasks])
-    outcomes = []
-    for task in chosen_tasks:
-        if task["task_id"] in done:
-            outcomes.append({"task": task["task_id"], "status": "already done"})
-            continue
-        try:
-            result = session.evolve_task({**task, "goal": config.goal}, base)
-            outcomes.append({"task": task["task_id"], "chosen": result.chosen, "decisions": [d["decision"] for d in result.decisions]})
-            print(f"[{task['task_id']}] done -> {result.chosen} ({', '.join(d['decision'] for d in result.decisions)})", flush=True)
-        except recursion.BudgetExhausted as error:
-            outcomes.append({"task": task["task_id"], "status": f"stopped: {error}"})
-            print(f"[{task['task_id']}] {error}", flush=True)
-            break
+    seed = _seed(root, config, ledger, all_tasks)
+    progress = []
+
+    def note(record: dict) -> None:
+        progress.append({"generation": record["generation"], "decision": record["decision"], "chosen": record["chosen"]})
+        print(f"[generation {record['generation']}] {record['decision']}"
+              + (f" -> {record['chosen']}" if record["chosen"] else ""), flush=True)
+
+    session = loop.Session(config, _model(config), root, ledger)
+    try:
+        result = loop.evolve(session, all_tasks, seed, notify=note)
+        outcome = {"final_label": result["final_label"], "generations": progress}
+    except loop.BudgetExhausted as error:
+        outcome = {"generations": progress, "stopped": str(error)}
+        print(f"[stopped] {error}", flush=True)
     report.write(root, ledger, config)
-    return {"tasks": outcomes, "usage": ledger.usage()}
+    return {**outcome, "usage": ledger.usage()}
 
 
 def cmd_freeze(args) -> dict:
     root, config, ledger = _open(args)
     ledger.verify()
     if ledger.frozen():
-        return {"frozen": True, "note": "already frozen"}
-    choices = {row["task"]: row["chosen"] for row in ledger.events() if row.get("event") == "task_done"}
-    if not choices:
-        raise LedgerError("nothing to freeze: run `nanorsi evolve` first")
-    ledger.append("freeze", choices=choices, judge_model=config.judge_model)
-    return {"frozen": True, "choices": choices}
+        row = [item for item in ledger.events() if item.get("event") == "freeze"][-1]
+        return {"frozen": True, "note": "already frozen", "label": row["label"], "tree_digest": row["tree_digest"]}
+    all_tasks = tasks.load_tasks(root, config.tasks_manifest)
+    seed = _seed(root, config, ledger, all_tasks)
+    label, tree = loop.standing(loop.Session(config, _model(config), root, ledger), seed)
+    harness.validate(tree)
+    harness.write_tree(tree, root / FINAL_ROOT)
+    digest = loop.tree_digest(tree)
+    ledger.append("freeze", label=label, tree_digest=digest, tree=tree, harness=sorted(tree),
+                  generations=ledger.count("generation"))
+    return {"frozen": True, "label": label, "digest": digest, "components": len(tree)}
 
 
-def cmd_judge(args) -> dict:
+def cmd_eval(args) -> dict:
     root, config, ledger = _open(args)
     ledger.verify()
-    rows = judge.judge(config, root, tasks.load_tasks(root, config.tasks_manifest), ledger, bases=not args.no_bases)
+    all_tasks = tasks.load_tasks(root, config.tasks_manifest)
+    trees = {"seed": _seed(root, config, ledger, all_tasks)}
+    freezes = [row for row in ledger.events() if row.get("event") == "freeze"]
+    if freezes:
+        trees["final"] = freezes[-1]["tree"]
+    for item in args.harness:  # NAME=DIR: a harness frozen elsewhere, e.g. on a holdout split
+        name, _, directory = item.partition("=")
+        trees[name] = harness.read_tree(directory)
+        harness.validate(trees[name])
+    labels = args.labels.split(",")
+    unknown = [label for label in labels if label not in trees]
+    if unknown:
+        raise LedgerError(f"nothing to evaluate for {', '.join(unknown)}"
+                          + ("; run `nanorsi freeze` first" if "final" in unknown else ""))
+    session = loop.Session(config, _model(config), root, ledger)
+    summary = {}
+    for label in labels:
+        rows = session.evaluate(tasks.by_split(all_tasks, args.split), trees[label], f"{label}/{args.split}", args.split)
+        summary[label] = {"graded": sum(row["graded"] for row in rows), "tasks": len(rows),
+                          "passed": scoring.passed(rows)}
     report.write(root, ledger, config)
-    return {"graded": sum(r["graded"] for r in rows), "ungraded": sum(not r["graded"] for r in rows), "rows": rows}
+    return {**summary, "usage": ledger.usage()}
 
 
 def cmd_doctor(args) -> str:
     root, config, _ledger = _open(args)
     tree = harness.read_tree(root / config.harness_root)
     harness.validate(tree)
-    task_list = tasks.load_tasks(root, config.tasks_manifest)
-    lines = [f"harness: {len(tree)} components ok", f"tasks: {len(task_list)} ok", f"runner: {config.runner.kind}",
-             f"judge: {'configured' if config.judge_command else 'not configured'}"]
+    policy = harness.policy(tree)
+    splits = tasks.split_ids(tasks.load_tasks(root, config.tasks_manifest))
+    evaluator = "command" if config.eval_command else "fused into the runner" if config.runner.kind == "command" else "none"
+    lines = [f"harness: {len(tree)} components ok (max_steps {policy['max_steps']})",
+             f"tasks: train {len(splits['train'])}, val {len(splits['val'])}, test {len(splits['test'])}",
+             f"runner: {config.runner.kind}, evaluator: {evaluator}", f"improver: {config.experiment.mode}"]
     if args.check_model:
         text, usage = _model(config).call([{"role": "user", "content": "Reply with the single word OK."}], max_tokens=8)
         lines.append(f"model: replied {text!r} ({usage})")
@@ -130,7 +174,7 @@ def _parser():
     new = sub.add_parser("new", help="create a workspace from the default template")
     new.add_argument("destination", type=Path)
     new.add_argument("--goal", default="Improve the harness for the task set")
-    for name in ("configure", "evolve", "freeze", "judge", "report", "verify", "doctor"):
+    for name in ("configure", "evolve", "freeze", "eval", "report", "verify", "doctor"):
         command = sub.add_parser(name)
         command.add_argument("--workspace", type=Path, default=Path.cwd())
         if name == "configure":
@@ -139,11 +183,11 @@ def _parser():
             command.add_argument("--api-key-file", required=True)
             command.add_argument("--thinking", choices=["enabled", "disabled"])
             command.add_argument("--max-tokens", type=int)
-        if name == "evolve":
-            command.add_argument("--tasks", default="", help="comma list of task ids or domains")
-            command.add_argument("--max-tasks", type=int, default=0)
-        if name == "judge":
-            command.add_argument("--no-bases", action="store_true")
+        if name == "eval":
+            command.add_argument("--split", choices=list(tasks.SPLITS), default="test")
+            command.add_argument("--labels", default="seed,final", help="harnesses to score, comma separated")
+            command.add_argument("--harness", action="append", default=[], metavar="NAME=DIR",
+                                 help="score an extra harness from a directory (repeatable)")
         if name == "doctor":
             command.add_argument("--check-model", action="store_true")
     return parser
@@ -165,11 +209,11 @@ def main(argv=None) -> int:
             print(report.write(root, ledger, config))
             return 0
         result = {"configure": cmd_configure, "evolve": cmd_evolve, "freeze": cmd_freeze,
-                  "judge": cmd_judge, "doctor": cmd_doctor}[args.command](args)
+                  "eval": cmd_eval, "doctor": cmd_doctor}[args.command](args)
         print(json.dumps(result, ensure_ascii=False, indent=1) if isinstance(result, dict) else result)
         return 0
-    except (ConfigError, LedgerError, ModelError, harness.HarnessError, tasks.TaskError,
-            judge.JudgeError, templates.TemplateError, recursion.BudgetExhausted) as error:
+    except (ConfigError, LedgerError, ModelError, harness.HarnessError, tasks.TaskError, scoring.EvalError,
+            templates.TemplateError, loop.BudgetExhausted) as error:
         print(f"nanorsi: {error}", file=sys.stderr)
         return 1
 

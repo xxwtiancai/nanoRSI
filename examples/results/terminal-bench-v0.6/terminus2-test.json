@@ -1,0 +1,33 @@
+{
+ "terminal-bench/adaptive-rejection-sampler": {
+  "reward": null,
+  "reason": "RateLimitError litellm.RateLimitError: RateLimitError: OpenAIException - Rate limit reached for requests"
+ },
+ "terminal-bench/cancel-async-tasks": {
+  "reward": 1.0
+ },
+ "terminal-bench/gcode-to-text": {
+  "reward": 0.0
+ },
+ "terminal-bench/kv-store-grpc": {
+  "reward": 1.0
+ },
+ "terminal-bench/log-summary-date-ranges": {
+  "reward": 1.0
+ },
+ "terminal-bench/merge-diff-arc-agi-task": {
+  "reward": 1.0
+ },
+ "terminal-bench/polyglot-c-py": {
+  "reward": 0.0
+ },
+ "terminal-bench/prove-plus-comm": {
+  "reward": 1.0
+ },
+ "terminal-bench/sanitize-git-repo": {
+  "reward": 1.0
+ },
+ "terminal-bench/sqlite-with-gcov": {
+  "reward": 1.0
+ }
+}

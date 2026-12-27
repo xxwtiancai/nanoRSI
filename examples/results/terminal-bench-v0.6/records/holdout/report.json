@@ -1,0 +1,453 @@
+{
+ "generations": [],
+ "accepted": [],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 20,
+    "graded": 20,
+    "mean": 0.45,
+    "ci95": [
+     0.25,
+     0.65
+    ],
+    "steps": 29.35,
+    "seconds": 8970.4
+   },
+   "recursive/test": {
+    "tasks": 20,
+    "graded": 19,
+    "mean": 0.6842105263157895,
+    "ci95": [
+     0.47368421052631576,
+     0.8947368421052632
+    ],
+    "steps": 31.7,
+    "seconds": 10230.3
+   },
+   "iterative/test": {
+    "tasks": 20,
+    "graded": 20,
+    "mean": 0.55,
+    "ci95": [
+     0.35,
+     0.75
+    ],
+    "steps": 26.85,
+    "seconds": 10669.0
+   }
+  },
+  "versus_seed": {
+   "recursive/test": {
+    "n": 19,
+    "delta": 0.21052631578947367,
+    "ci95": [
+     0.05263157894736842,
+     0.42105263157894735
+    ],
+    "wins": 4,
+    "ties": 15,
+    "losses": 0
+   },
+   "iterative/test": {
+    "n": 20,
+    "delta": 0.1,
+    "ci95": [
+     -0.1,
+     0.3
+    ],
+    "wins": 3,
+    "ties": 16,
+    "losses": 1
+   }
+  },
+  "rows": [
+   {
+    "task": "terminal-bench/configure-git-webserver",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cobol-modernization",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/fix-git",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/git-leak-recovery",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/count-dataset-tokens",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/chess-best-move",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/headless-terminal",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/modernize-scientific-stack",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/openssl-selfsigned-cert",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/largest-eigenval",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/pypi-server",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gpt2-codegolf",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-rust-c",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/pytorch-model-cli",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/raman-fitting",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/vulnerable-secret",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/torch-pipeline-parallelism",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/torch-tensor-parallelism",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/write-compressor",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/tune-mjcf",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/configure-git-webserver",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/count-dataset-tokens",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/fix-git",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/git-leak-recovery",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/chess-best-move",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cobol-modernization",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/headless-terminal",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/modernize-scientific-stack",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/openssl-selfsigned-cert",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/largest-eigenval",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/pypi-server",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/pytorch-model-cli",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gpt2-codegolf",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/raman-fitting",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-rust-c",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/vulnerable-secret",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/tune-mjcf",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/torch-tensor-parallelism",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/torch-pipeline-parallelism",
+    "label": "recursive/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/write-compressor",
+    "label": "recursive/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/configure-git-webserver",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cobol-modernization",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/fix-git",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/git-leak-recovery",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/chess-best-move",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/count-dataset-tokens",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/modernize-scientific-stack",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/headless-terminal",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/openssl-selfsigned-cert",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/pypi-server",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/largest-eigenval",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/gpt2-codegolf",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/raman-fitting",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/pytorch-model-cli",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/torch-pipeline-parallelism",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/vulnerable-secret",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/torch-tensor-parallelism",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-rust-c",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/tune-mjcf",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/write-compressor",
+    "label": "iterative/test",
+    "graded": true,
+    "reward": 0.0
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 0,
+  "rollouts": 60,
+  "input_tokens": 10597857,
+  "output_tokens": 507716
+ },
+ "frozen": {
+  "seq": 1,
+  "ts": "2026-12-18T08:22:27",
+  "event": "freeze",
+  "label": "seed",
+  "tree_digest": "4a66f87b33f2c26d",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 0,
+  "digest": "b398dba9f5f15b5db05fabfc245a88f0e479cfdf2fbd758a49ed97a9adddb803"
+ },
+ "improver_errors": [],
+ "events": 182
+}

@@ -1,0 +1,232 @@
+{
+ "generations": [
+  {
+   "seq": 30,
+   "ts": "2026-12-19T06:15:28",
+   "event": "generation",
+   "generation": 1,
+   "mode": "recursive",
+   "parent": "seed",
+   "families": [
+    "finish_without_rechecking_deliverables"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "finish_without_rechecking_deliverables",
+     "hypothesis": "If the loop requires re-reading the task statement and re-checking each stated deliverable (location, format, count) right before done, then the agent will notice incomplete deliverables and fix them instead of declaring success after one plausible output, so validation passes rise.",
+     "expected": "Final steps before done show a checklist pass against the task statement (re-reading it, listing required files, checking contents/counts); fewer failures where the task ends immediately after writing a single deliverable.",
+     "files": [
+      "memory.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1273,
+      "output_tokens": 385
+     },
+     "val_passed": 2.0,
+     "parent_passed": 2.0,
+     "graded_n": 2,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "bedc4190f6390e453ccf9aebb7da788e6c8d82f8ec9dfa453524892dcbab621a",
+   "parent_val": [
+    2.0,
+    2
+   ]
+  },
+  {
+   "seq": 64,
+   "ts": "2026-12-19T06:45:32",
+   "event": "generation",
+   "generation": 2,
+   "mode": "recursive",
+   "parent": "seed",
+   "families": [
+    "guessed_completion_without_verification",
+    "unverified_single_answer_vs_multi_instance_task",
+    "missing_tool_fallback_cost"
+   ],
+   "diagnose_error": "",
+   "self_edit": {
+    "files": [
+     "improver/lessons.md",
+     "improver/improver.md"
+    ],
+    "rationale": "Record the one validated outcome: a generic pre-done recheck instruction did not beat the parent and stalled the decision. Refine the improver to prescribe more targeted, mechanism-specific edits and to interpret stalls."
+   },
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "guessed_completion_without_verification",
+     "hypothesis": "If the agent is told that a required value containing any guessed/unread segment must be validated against the task's own check data (e.g. a stored CRC) before being written as the answer, then it will recover or verify the '9Z'-style segment instead of submitting it, so password-recovery-like tasks fail on wrong final output rather than a lucky guess.",
+     "expected": "Trajectories show a comparison step between a computed checksum/value and the source's stored value before writing the answer; no answer string contains segments that were never read or verified from disk.",
+     "files": [
+      "guardrails.md",
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1713,
+      "output_tokens": 676
+     },
+     "val_passed": 1.0,
+     "parent_passed": 1.0,
+     "graded_n": 2,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "unverified_single_answer_vs_multi_instance_task",
+     "hypothesis": "If the agent, before finishing, must check its answer count against the number of instances the task names (disks/subdirectories/etc.) rather than merely counting lines it wrote, then it will notice missing values and continue recovery instead of declaring done after one hit.",
+     "expected": "In password-recovery-style tasks the agent re-enumerates the task's instances, sees the mismatch between instances and output entries, and keeps working until every instance has an entry; trajectories end only after an instance-count check, not a line-count check.",
+     "files": [
+      "memory.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1644,
+      "output_tokens": 511
+     },
+     "val_passed": 1.0,
+     "parent_passed": 1.0,
+     "graded_n": 2,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "79cdf2aebe3de0cd83ce7bdf07ade9a2ec66e3e190e24f01d0fc74ab889f63b2",
+   "parent_val": [
+    1.0,
+    2
+   ]
+  }
+ ],
+ "accepted": [],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 4,
+    "graded": 4,
+    "mean": 0.75,
+    "ci95": [
+     0.25,
+     1.0
+    ],
+    "steps": 15.25,
+    "seconds": 2010.4
+   },
+   "final/test": {
+    "tasks": 4,
+    "graded": 4,
+    "mean": 0.75,
+    "ci95": [
+     0.25,
+     1.0
+    ],
+    "steps": 26.5,
+    "seconds": 1560.0
+   }
+  },
+  "versus_seed": {
+   "final/test": {
+    "n": 4,
+    "delta": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "ties": 4,
+    "losses": 0
+   }
+  },
+  "rows": [
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 6,
+  "rollouts": 24,
+  "input_tokens": 3888550,
+  "output_tokens": 149298
+ },
+ "frozen": {
+  "seq": 65,
+  "ts": "2026-12-19T06:45:33",
+  "event": "freeze",
+  "label": "seed",
+  "tree_digest": "4a66f87b33f2c26d",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 2,
+  "digest": "e3a26e94ee374a567040a6fe95f97ebc6dbce73fa973793165d9bf63b8b149db"
+ },
+ "improver_errors": [],
+ "events": 90
+}

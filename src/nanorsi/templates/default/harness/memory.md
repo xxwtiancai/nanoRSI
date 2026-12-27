@@ -1,1 +1,3 @@
-(No lessons recorded yet. Improvers may add evidence-backed lessons here.)
+# Memory
+
+Lessons from earlier generations, written by the improver. Empty at the start.

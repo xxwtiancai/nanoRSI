@@ -1,0 +1,386 @@
+{
+ "generations": [
+  {
+   "seq": 86,
+   "ts": "2026-12-18T04:03:16",
+   "event": "generation",
+   "generation": 1,
+   "mode": "iterative",
+   "parent": "seed",
+   "families": [
+    "malformed_json_actions",
+    "retry_loop_on_dead_end",
+    "long_command_timeout_wasted",
+    "no_self_check_before_done"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "malformed_json_actions",
+     "hypothesis": "If the harness explicitly mandates one JSON action line per reply with no prose and no bundled done, then rejected steps and silently dropped tool calls fall, so val passes rise because fewer steps are burned on format errors and work is not lost before finishing.",
+     "expected": "Trajectories show every step's reply starting with a single valid JSON header line; no 'INVALID REPLY' or 'bad JSON header' entries; 'done' never bundled with other tool calls.",
+     "files": [
+      "systemprompt.md",
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1410,
+      "output_tokens": 1305
+     },
+     "val_passed": 3.0,
+     "parent_passed": 2.0,
+     "graded_n": 6,
+     "adopted": true
+    },
+    {
+     "index": 2,
+     "error": "HarnessError: reply must list 1-2 editable files, each followed by its fenced full content"
+    }
+   ],
+   "decision": "accept",
+   "chosen": "g1/c1",
+   "digest": "36b1c86fcc78a5472e05da93f41ff558c5ea946c5f1d1791371a6057aa3e1d93",
+   "parent_val": [
+    2.0,
+    6
+   ]
+  },
+  {
+   "seq": 172,
+   "ts": "2026-12-18T05:12:56",
+   "event": "generation",
+   "generation": 2,
+   "mode": "iterative",
+   "parent": "g1/c1",
+   "families": [
+    "json_action_malformed",
+    "blocking_command_no_timeout",
+    "step_waste_manual_paging",
+    "finish_without_full_verification"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "json_action_malformed",
+     "hypothesis": "If the agent writes backslash-heavy or multi-line shell commands to a script file with the write tool instead of embedding them in the JSON cmd string, and gets an in-loop reminder of the JSON-line rule every 10 steps, then invalid replies fall because the main sources of unescaped backslashes/control characters are removed and the rule is re-surfaced after drift, so steps stop being burned on rejections.",
+     "expected": "Fewer to zero 'INVALID REPLY' steps per trajectory; commands containing sed/regex backslashes appear via a script file written with the write tool; rejected replies are immediately re-sent as one clean JSON line rather than escalating into prose or step exhaustion.",
+     "files": [
+      "memory.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1754,
+      "output_tokens": 753
+     },
+     "val_passed": 4.0,
+     "parent_passed": 4.0,
+     "graded_n": 5,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "blocking_command_no_timeout",
+     "hypothesis": "If the harness gives an explicit rule to wrap every potentially long-running foreground command in `timeout` and background+poll anything unbounded, then tasks like builds and installs no longer hit the 300s command cap, so zero-step timeouts drop and validation passes rise.",
+     "expected": "Trajectories show long commands started as `timeout 240 ...` or backgrounded with nohup and log polling instead of a single blocking foreground invocation; no more 'Command timed out after 300 seconds' with 0 steps.",
+     "files": [
+      "memory.md",
+      "tool_guidance.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1615,
+      "output_tokens": 663
+     },
+     "val_passed": 3.0,
+     "parent_passed": 4.0,
+     "graded_n": 5,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "01cd0f389a44f73ebbc58cfe3db6637f0ca8b5c16bb0fbe73396be8028922b3a",
+   "parent_val": [
+    4.0,
+    5
+   ]
+  },
+  {
+   "seq": 258,
+   "ts": "2026-12-18T06:28:46",
+   "event": "generation",
+   "generation": 3,
+   "mode": "iterative",
+   "parent": "g1/c1",
+   "families": [
+    "malformed_action_json",
+    "hung_long_running_commands",
+    "give_up_write_notes_instead_of_solution",
+    "unverified_guessed_answer"
+   ],
+   "diagnose_error": "",
+   "self_edit": null,
+   "children": [
+    {
+     "index": 1,
+     "error": "",
+     "family": "malformed_action_json",
+     "hypothesis": "If replies whose commands contain multi-line or quote-heavy shell code are avoided by writing them to script files with the write tool, and every reply is validated mentally as single-line JSON with no fences or raw newlines before sending, then INVALID REPLY turns fall because the emitted actions stay parseable.",
+     "expected": "Fewer 'INVALID REPLY' turns; complex shell work appears as write-tool script files executed with short single-line bash calls instead of long cmd strings.",
+     "files": [
+      "systemprompt.md",
+      "policy.toml"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1822,
+      "output_tokens": 1004
+     },
+     "val_passed": 3.0,
+     "parent_passed": 3.0,
+     "graded_n": 4,
+     "adopted": false
+    },
+    {
+     "index": 2,
+     "error": "",
+     "family": "hung_long_running_commands",
+     "hypothesis": "If every command that can block (servers, watchers, interactive programs) is wrapped in a timeout or started in the background with output redirected and polled, then tasks like server/tuning ones stop dying at the 300s wall with zero steps, because the agent never holds the loop hostage on a blocking foreground process.",
+     "expected": "No task ends with '0 steps — Command timed out after 300 seconds'; instead trajectories show `timeout N ...` prefixes on long jobs or `nohup ... > log 2>&1 &` followed by polling of the log.",
+     "files": [
+      "tool_guidance.md",
+      "memory.md"
+     ],
+     "usage": {
+      "calls": 1,
+      "input_tokens": 1751,
+      "output_tokens": 696
+     },
+     "val_passed": 2.0,
+     "parent_passed": 2.0,
+     "graded_n": 4,
+     "adopted": false
+    }
+   ],
+   "decision": "stall",
+   "chosen": null,
+   "digest": "08376baedfcad9d1b85d0e551b5ea9e512fab50b1f8c59ebd2f2b4d13dbd8813",
+   "parent_val": [
+    3.0,
+    5
+   ]
+  }
+ ],
+ "accepted": [
+  {
+   "generation": 1,
+   "chosen": "g1/c1",
+   "files": [
+    "systemprompt.md",
+    "memory.md"
+   ],
+   "hypothesis": "If the harness explicitly mandates one JSON action line per reply with no prose and no bundled done, then rejected steps and silently dropped tool calls fall, so val passes rise because fewer steps are burned on format errors and work is not lost before finishing."
+  }
+ ],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 10,
+    "graded": 10,
+    "mean": 0.5,
+    "ci95": [
+     0.2,
+     0.8
+    ],
+    "steps": 25.0,
+    "seconds": 3050.5
+   },
+   "final/test": {
+    "tasks": 10,
+    "graded": 10,
+    "mean": 0.7,
+    "ci95": [
+     0.4,
+     1.0
+    ],
+    "steps": 19.1,
+    "seconds": 2277.1
+   }
+  },
+  "versus_seed": {
+   "final/test": {
+    "n": 10,
+    "delta": 0.2,
+    "ci95": [
+     -0.2,
+     0.6
+    ],
+    "wins": 3,
+    "ties": 6,
+    "losses": 1
+   }
+  },
+  "rows": [
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/kv-store-grpc",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cancel-async-tasks",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-c-py",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/adaptive-rejection-sampler",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/kv-store-grpc",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/cancel-async-tasks",
+    "label": "final/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/polyglot-c-py",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/adaptive-rejection-sampler",
+    "label": "final/test",
+    "graded": true,
+    "reward": 0.0
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 9,
+  "rollouts": 98,
+  "input_tokens": 11442306,
+  "output_tokens": 483930
+ },
+ "frozen": {
+  "seq": 259,
+  "ts": "2026-12-18T06:28:46",
+  "event": "freeze",
+  "label": "g1/c1",
+  "tree_digest": "79c20a442ac913e9",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 3,
+  "digest": "a8eaf4d87a6bdc2e8b97c8f1cc0e418d40b7268a1458a974cb1ae5cc97a37a0d"
+ },
+ "improver_errors": [
+  {
+   "name": "prescribe",
+   "error": "HarnessError: reply must list 1-2 editable files, each followed by its fenced full content"
+  }
+ ],
+ "events": 320
+}

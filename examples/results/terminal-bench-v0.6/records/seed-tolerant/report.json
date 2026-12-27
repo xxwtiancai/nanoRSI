@@ -1,0 +1,144 @@
+{
+ "generations": [],
+ "accepted": [],
+ "test": {
+  "labels": {
+   "seed/test": {
+    "tasks": 16,
+    "graded": 12,
+    "mean": 0.5833333333333334,
+    "ci95": [
+     0.3333333333333333,
+     0.8333333333333334
+    ],
+    "steps": 17.6875,
+    "seconds": 12492.6
+   }
+  },
+  "versus_seed": {},
+  "rows": [
+   {
+    "task": "terminal-bench/multi-source-data-merger",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/extract-elf",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/overfull-hbox",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/git-multibranch",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/query-optimize",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/password-recovery",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/log-summary-date-ranges",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   },
+   {
+    "task": "terminal-bench/merge-diff-arc-agi-task",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/gcode-to-text",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/sqlite-with-gcov",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/sanitize-git-repo",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/prove-plus-comm",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/kv-store-grpc",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 1.0
+   },
+   {
+    "task": "terminal-bench/adaptive-rejection-sampler",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/polyglot-c-py",
+    "label": "seed/test",
+    "graded": true,
+    "reward": 0.0
+   },
+   {
+    "task": "terminal-bench/cancel-async-tasks",
+    "label": "seed/test",
+    "graded": false,
+    "reward": null
+   }
+  ]
+ },
+ "usage": {
+  "improver_calls": 0,
+  "rollouts": 16,
+  "input_tokens": 1374901,
+  "output_tokens": 57861
+ },
+ "frozen": {
+  "seq": 1,
+  "ts": "2026-12-18T15:46:45",
+  "event": "freeze",
+  "label": "seed",
+  "tree_digest": "4a66f87b33f2c26d",
+  "harness": [
+   "guardrails.md",
+   "improver/improver.md",
+   "improver/lessons.md",
+   "memory.md",
+   "policy.toml",
+   "systemprompt.md",
+   "tool_guidance.md"
+  ],
+  "generations": 0,
+  "digest": "0232a945761ba5f27f424bd71da8c17d3b8a7b174a7ce8897d95ea801939d374"
+ },
+ "improver_errors": [],
+ "events": 50
+}
