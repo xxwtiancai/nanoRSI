@@ -30,6 +30,21 @@ nanorsi run --workspace ./tb
 
 `run` searches on **train**, freezes the winner, scores **test**, writes a report and checks the ledger. Read [the selection rules](../../../docs/specification.md) alongside `tb/reports/report.md`. Compare `tb/harness/` with `tb/harness.final/` to see what survived.
 
+## Try a frozen harness
+
+The optional [GLM-5.3 r1B patch](variants/glm53-r1b.patch) captures the agent selected in a two-round search with [this version of nanoRSI](https://github.com/xxwtiancai/nanoRSI/commit/f4082c061cd8408f7f1e0c1e8cb6282f299a92ae). It flags truncated output, adds a self-check skill, requests verification before finishing and accepts a final line of `done` when action parsing fails. The default seed stays available for comparison.
+
+To inspect this variant, prepare a **new** `./tb` workspace as above and stop before the first run. Review the patch, then run these commands from the checkout root on an isolated machine.
+
+```bash
+patch=examples/benchmarks/terminal_bench/variants/glm53-r1b.patch
+git apply --check --directory=tb/harness "$patch"
+git apply --directory=tb/harness "$patch"
+nanorsi doctor --workspace ./tb
+```
+
+This reproduces the selected harness files. Running a new search here will start from r1B. Keep a separate unmodified workspace for the original seed. The patch contains model-written Python and instructions that may install tools in the task container, consume additional steps or accept an unintended completion. Review the [execution risks](../../../SECURITY.md) before use.
+
 ## Choose the size before you start
 
 Pass `--profile nano` to `prepare` to run the larger study. Each profile defaults to two candidates per round, two trials per task and three workers.

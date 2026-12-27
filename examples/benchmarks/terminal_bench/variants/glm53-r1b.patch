@@ -1,0 +1,142 @@
+diff --git a/agent.py b/agent.py
+index 4589110..70dc269 100644
+--- a/agent.py
++++ b/agent.py
+@@ -25,6 +25,8 @@ TOOLS = (
+     '{"tool": "bash", "cmd": "<shell command>"} | {"tool": "read", "path": "<file>"} | '
+     '{"tool": "write", "path": "<file>"} | {"tool": "edit", "path": "<file>"} | '
+     '{"tool": "load_skill", "name": "<skill>"} | {"tool": "done"}\n'
++    "Narration, if any, must come AFTER the JSON action line, never before or around it; a reply whose final "
++    "line is the bare word `done` is accepted as finishing. "
+     "`write` takes ONE fenced block after the JSON line holding the COMPLETE file content; `edit` takes TWO "
+     "fenced blocks, the exact text to replace and its replacement (it must match exactly once). Never put file "
+     "content inside the JSON. Prefer small, checkable steps and read command output before moving on."
+@@ -155,7 +157,7 @@ def parse_action(text: str) -> tuple[dict, list[str]]:
+     try:
+         head = _object(text)
+     except BadReply:
+-        head = _native(text)
++        head = _fallback(text)
+     bodies = _FENCED.findall(text)
+     if head.get("tool") == "write" and not bodies and isinstance(head.get("content"), str):
+         bodies = [head["content"]]
+@@ -194,6 +196,20 @@ def _native(text: str) -> dict:
+     raise BadReply("reply has no JSON action")
+
+
++def _fallback(text: str) -> dict:
++    """Last resort after strict JSON and loose-quote repair failed: the model's own
++    tool-call syntax first, then a reply whose final non-empty line is the bare word
++    `done` (optionally quoted or punctuated) is read as the done action."""
++    try:
++        return _native(text)
++    except BadReply:
++        pass
++    lines = [part.strip() for part in text.splitlines() if part.strip()]
++    if lines and lines[-1].strip("`'\".!") == "done":
++        return {"tool": "done"}
++    raise BadReply("reply has no JSON action")
++
++
+ def _shown(action: str, observation: str) -> str:
+     """What the model sees again of a turn: a rejected reply is kept for the record, not for the model."""
+     return _DISCARDED if observation.startswith("INVALID REPLY") else action
+@@ -212,7 +228,15 @@ def _condense(loop: _Loop) -> None:
+     if len(loop.steps) <= 2 * keep:
+         return
+     older = loop.steps[:-keep]
+-    digest = "# EARLIER STEPS (condensed; inspect the workspace if you need details)\n" + "\n".join(
++    truncated = sum(1 for _a, observation, _s in older
++                    if "[OUTPUT TRUNCATED" in observation or "…(truncated " in observation)
++    digest = "# EARLIER STEPS (condensed; inspect the workspace if you need details)\n"
++    if truncated:
++        digest += (f"[{truncated} earlier command output(s) were truncated and regions of them were NOT shown. "
++                   "Those unshown regions are still unknown to you: re-read them with narrow commands "
++                   "(grep -n <pattern> <file>, or wc -l <file> then sed -n '<START>,<END>p' <file>) "
++                   "before deriving conclusions from that data or finishing.]\n")
++    digest += "\n".join(
+         f"{n}. {_first(_shown(action, observation), 160)} -> {_first(observation, 120)}"
+         for n, (action, observation, _s) in enumerate(older, 1))
+     loop.messages = [loop.messages[0], {"role": "user", "content": loop.task + "\n\n" + digest}]
+@@ -272,7 +296,7 @@ def _exec(cmd: str, loop: _Loop, timeout_s: int | None = None) -> str:
+         code, output = loop.shell.exec(cmd, timeout_s or loop.policy["command_timeout_s"])
+     except Exception as error:  # the runner refuses a command once the time is spent; report it and let the loop end
+         raise EndpointFailed(f"{type(error).__name__}: {error}"[:300]) from error
+-    return f"[exit {code}]\n" + _clip(str(output), loop.policy["tool_output_chars"])
++    return f"[exit {code}]\n" + _clip(str(output), loop.policy["tool_output_chars"], banner=True)
+
+
+ def _write(path, bodies: list[str], loop: _Loop) -> str:
+@@ -313,11 +337,17 @@ def _skill(name, root: Path) -> str:
+     return f"# SKILL {name}\n{path.read_text(encoding='utf-8')}"
+
+
+-def _clip(text: str, limit: int) -> str:
++def _clip(text: str, limit: int, banner: bool = False) -> str:
+     if len(text) <= limit:
+         return text
+     half = limit // 2
+-    return text[:half] + f"\n…(truncated {len(text) - limit} chars)…\n" + text[-half:]
++    lost = len(text) - limit
++    clipped = text[:half] + f"\n…(truncated {lost} chars)…\n" + text[-half:]
++    if banner:
++        clipped += (f"\n[OUTPUT TRUNCATED: showing ~{limit} of {len(text)} chars; {lost} chars were NOT shown.]\n"
++                    "Unshown data is unknown to you: re-read the missing region with a narrow command "
++                    "(grep -n <pattern> <file>, or sed -n '<START>,<END>p' <file>) before relying on this output.")
++    return clipped
+
+
+ def _render(loop: _Loop, state: str, loaded: str) -> str:
+diff --git a/policy.toml b/policy.toml
+index 6801833..86da0bf 100644
+--- a/policy.toml
++++ b/policy.toml
+@@ -3,7 +3,7 @@ max_steps = 60
+ command_timeout_s = 300
+ tool_output_chars = 6000
+ recent_steps = 16
+-verify_before_done = false
++verify_before_done = true
+ loop_limit = 3
+ reminder_every = 0
+ reminder_text = ""
+diff --git a/skills/self-verify/SKILL.md b/skills/self-verify/SKILL.md
+new file mode 100644
+index 0000000..72c3cd1
+--- /dev/null
++++ b/skills/self-verify/SKILL.md
+@@ -0,0 +1,20 @@
++# Self-verify before done
++
++A procedure for making sure an executable deliverable (query, script, regex, config, data output) actually
++works before you declare `done`. Follow it whenever the task's result will be checked by something you
++did not run yourself.
++
++1. **Read ALL the input.** If any read of a data file was truncated (a `[OUTPUT TRUNCATED ...]` banner or
++   `…(truncated N chars)…` marker), the unshown region is unknown: re-read it in narrow windows
++   (`wc -l <file>`; `sed -n '<START>,<END>p' <file>`; `grep -n <pattern> <file>`) until you have seen every
++   record that feeds your answer.
++2. **Get an engine to execute the deliverable.** Check what exists (`which python3 python pip node perl`,
++   package lists). If the natural engine is missing, install one (`pip install ...`, `apt-get install ...`)
++   when the network allows; otherwise substitute the closest equivalent runtime available and note that it
++   is a substitute. Never fall back to "verified by manual inspection" while any executable check is possible.
++3. **Derive the expected result from the raw input**, not from your own notes or summaries: compute it with
++   concrete commands (`grep`, `sort`, `wc`, `awk`) over the primary files.
++4. **Craft edge cases** from the raw data and run your deliverable against them: boundary values, absent
++   fields, near-miss records, the last and first entries in the file.
++5. **Execute, diff, then done.** Run the deliverable, diff its actual output against the expected result,
++   fix any mismatch, and only then say `done`. Record the substitution or any unresolvable gap in `NOTES.md`.
+diff --git a/tool_guidance.md b/tool_guidance.md
+index ea172e5..fea4f55 100644
+--- a/tool_guidance.md
++++ b/tool_guidance.md
+@@ -5,3 +5,9 @@
+ - `write` replaces the whole file; use it for new files.
+ - Each `bash` call is a separate shell: `cd` and variables do not persist between calls. Use absolute paths or chain with `&&`.
+ - Make shell scripts executable (`chmod +x`) before you run them.
++
++# Data reading rules
++
++- Any `[OUTPUT TRUNCATED ...]` banner or `…(truncated N chars)…` marker means part of that output was NOT shown: the unshown region is unknown to you. Before deriving conclusions from the data, re-read it with a narrow command (`grep -n <pattern> <file>`, `wc -l <file>` then `sed -n '<START>,<END>p' <file>`).
++- Derive expected outputs and answer sets from the raw input files, checked with concrete commands — never from your own earlier notes or summaries, which are hints only.
++- Before finishing a data-derived deliverable, load the skill `self-verify` (tool `load_skill`) for the verification procedure.
