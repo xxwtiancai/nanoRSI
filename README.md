@@ -20,6 +20,19 @@
   <a href="docs/research/notes/">Research notes</a>
 </p>
 
+## Terminal-Bench 2.0 pilot
+
+With **GLM-5.3** held fixed, nanoRSI edited the agent over two rounds, then froze it. We ran the seed and frozen agents twice each on four tasks held out from search.
+
+| Held-out results | Seed | Frozen agent (`r1B`) | Change |
+| --- | ---: | ---: | ---: |
+| Trials passed | 5/8 (62.5%) | 7/8 (87.5%) | **+25 percentage points** |
+| Mean agent tokens per trial | 184,650 | 160,148 | **−13.3%** |
+
+The agent improved on two tasks and tied on two. This single run is too small to establish a repeatable gain across the benchmark. Token counts above exclude search.
+
+[See the four tasks and verify the results](examples/results/terminal-bench-v0.7/) · [Try the frozen agent](examples/benchmarks/terminal_bench/#try-a-frozen-harness)
+
 ## Quick start
 
 Run one round from the repository root with **Python 3.11+** and Bash. No install, API key or Docker required. On Windows, use WSL.
@@ -88,7 +101,7 @@ nanorsi run --workspace ./lab \
 
 - **Read the code.** Start with [one round](src/nanorsi/evolve.py) and the [selection rule](src/nanorsi/select.py). The [specification](docs/specification.md) lists differences from the paper.
 - **Run a benchmark.** Follow the [Terminal-Bench 2.0 guide](examples/benchmarks/terminal_bench/). The eight bundled practice tasks are for learning and installation checks.
-- **Inspect the evidence.** v0.7 has no published benchmark gain yet. In the [v0.6 controlled study](examples/results/terminal-bench-v0.6/), both arms adopted changes only in the first generation. The study could not establish a benefit from recursion.
+- **Compare experiments.** The [v0.7 pilot](examples/results/terminal-bench-v0.7/) tested changes to the agent. The [v0.6 controlled study](examples/results/terminal-bench-v0.6/) separately tested whether the improver benefits from rewriting its own instructions. That question remains open.
 - **Get involved.** [Research notes](docs/research/notes/) · [Design decisions](docs/design/minimal-rsi-v0.7.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ---

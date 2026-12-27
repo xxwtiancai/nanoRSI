@@ -1,0 +1,33 @@
+{
+  "splits": {
+    "train": [
+      "sparql-university",
+      "regex-log"
+    ],
+    "val": [
+      "overfull-hbox",
+      "multi-source-data-merger"
+    ],
+    "test": [
+      "code-from-image",
+      "constraints-scheduling",
+      "financial-document-processor",
+      "large-scale-text-editing"
+    ]
+  },
+  "test_reserves_unused": [
+    "llm-inference-batching-scheduler",
+    "path-tracing",
+    "make-mips-interpreter",
+    "rstan-to-pystan"
+  ],
+  "reference_rewards": {
+    "sparql-university": 1.0,
+    "regex-log": 1.0,
+    "code-from-image": 1.0,
+    "constraints-scheduling": 1.0,
+    "financial-document-processor": 1.0,
+    "large-scale-text-editing": 1.0
+  },
+  "excluded_after_selection": []
+}

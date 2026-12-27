@@ -20,6 +20,19 @@
   <a href="docs/research/notes/">论文笔记</a>
 </p>
 
+## Terminal-Bench 2.0 小规模实测
+
+固定 **GLM-5.3** 的权重，nanoRSI 经过两轮搜索，冻结了选出的智能体。我们用 4 道未参与搜索的任务做对照，初始版和冻结版每题各跑 2 次。
+
+| 未见任务表现 | 初始版 | 冻结版（`r1B`） | 变化 |
+| --- | ---: | ---: | ---: |
+| 通过次数 | 5/8（62.5%） | 7/8（87.5%） | **+25 个百分点** |
+| 每次试验平均消耗的 token | 184,650 | 160,148 | **−13.3%** |
+
+4 道题中，2 道改善，2 道持平。单次小样本结果尚不能证明在整个基准上有稳定提升。表中的 token 只统计测试阶段，不含搜索开销。
+
+[查看逐题结果与复核方法](examples/results/terminal-bench-v0.7/) · [试用冻结版智能体](examples/benchmarks/terminal_bench/#try-a-frozen-harness)
+
 ## 快速开始
 
 在仓库根目录，用 **Python 3.11+** 和 Bash 跑一轮。无需安装、密钥或 Docker。Windows 用户可用 WSL。
@@ -88,7 +101,7 @@ nanorsi run --workspace ./lab \
 
 - **读代码**　从 [一轮搜索](src/nanorsi/evolve.py) 读到 [选择规则](src/nanorsi/select.py)。[内核规范](docs/specification.md) 列出了实现和原论文的区别。
 - **跑基准**　按 [Terminal-Bench 2.0 指南](examples/benchmarks/terminal_bench/) 准备环境。内置的 8 个练习任务只用于学习和检查安装。
-- **看证据**　v0.7 尚无已发布的基准增益。[v0.6 的对照实验](examples/results/terminal-bench-v0.6/) 中，两组都只在第一代采纳了修改，尚未证实递归带来额外收益。
+- **对比实验**　[v0.7 小规模实测](examples/results/terminal-bench-v0.7/) 检验了智能体自身的改动。[v0.6 的对照实验](examples/results/terminal-bench-v0.6/) 单独研究了改进器改写自身指令能否带来额外收益，这个问题仍待验证。
 - **参与项目**　[研究笔记](docs/research/notes/) · [设计取舍](docs/design/minimal-rsi-v0.7.md) · [贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
 
 ---

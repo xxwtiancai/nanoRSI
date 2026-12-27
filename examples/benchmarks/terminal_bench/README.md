@@ -54,7 +54,7 @@ Pass `--profile nano` to `prepare` to run the larger study. Each profile default
 | `mini` (default) | 2 / 2 / 4 / 0 | 2 | 36 | 48 |
 | `nano` | 8 / 6 / 10 / 20 | 6 | 248 | 400 |
 
-¹ Estimates assume every candidate runs, the winner differs from the seed and no trials need retries. Rejected proposals can reduce the count. Each rollout can involve many model calls. Task timeouts, image downloads and API limits affect elapsed time. The [v0.6 study](../../results/terminal-bench-v0.6/) used a different loop. No v0.7 runtime or score is claimed here.
+¹ Estimates assume every candidate runs, the winner differs from the seed and no trials need retries. Rejected proposals can reduce the count. Each rollout can involve many model calls. Task timeouts, image downloads and API limits affect elapsed time. The [v0.7 GLM-5.3 pilot](../../results/terminal-bench-v0.7/) used a custom test split. The [v0.6 study](../../results/terminal-bench-v0.6/) used a different loop.
 
 For a smaller first run, add `--rounds 1 --candidates 1` to `prepare`. To reduce simultaneous work, add `--workers 1`. See `python examples/benchmarks/terminal_bench/prepare.py prepare --help` for budget options.
 
