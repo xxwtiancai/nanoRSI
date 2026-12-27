@@ -48,7 +48,9 @@ The selected harness was frozen at event 114. All 16 test trials ran after the f
 
 ## Repeat the protocol
 
-Follow the [benchmark setup](../../benchmarks/terminal_bench/) and [isolation guidance](../../../SECURITY.md) first. Live runs execute generated code and may incur charges. Use a new workspace and the original seed. The `nano` profile honors the supplied task lists, and the flags below override its usual scale.
+Complete the [model setup](../../../README.md#use-a-model) and [tool checks](../../benchmarks/terminal_bench/#1-check-the-tools) first. Use the GLM-5.3 model ID and an endpoint that serves it. Keep `MODEL_BASE_URL` and `MODEL_KEY_FILE` set in the same shell. Read the [isolation guidance](../../../SECURITY.md) before running generated code.
+
+Start from the original seed in a new workspace. The `nano` profile honors the supplied task lists, and the flags below override its usual scale.
 
 ```bash
 python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-pilot \
@@ -57,7 +59,13 @@ python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-pilot \
   --rounds 2 --candidates 2 --trials 2 --workers 3 --delta 0.017 \
   --max-rollouts 48 --max-calls 62 --runner-timeout-s 4200
 nanorsi doctor --workspace ./tb-pilot
-nanorsi run --workspace ./tb-pilot
 ```
 
-Set `MODEL_BASE_URL` to a compatible endpoint and `MODEL_KEY_FILE` to the path of a private file outside the workspace. A new run can generate different proposals. Use fresh held-out tasks for an independent confirmation.
+Check for `train 2, val 2, test 4`, two rounds and two trials per task. The next command calls the model and may incur charges.
+
+```bash
+nanorsi run --workspace ./tb-pilot
+cat tb-pilot/reports/report.md
+```
+
+A new run can generate different proposals. Use fresh held-out tasks for an independent confirmation.

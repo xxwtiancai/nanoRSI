@@ -1,13 +1,15 @@
 # Run nanoRSI on Terminal-Bench 2.0
 
-[Terminal-Bench](https://www.tbench.ai/) gives the agent real terminal tasks. [Harbor](https://github.com/laude-institute/harbor) starts the task containers and runs each task’s own tests. Start with eight tasks from the [published split](splits/nano.json).
+[Terminal-Bench](https://www.tbench.ai/) gives the agent real terminal tasks. [Harbor](https://github.com/laude-institute/harbor) starts the task containers and runs each task’s own tests. The default `mini` profile uses eight tasks from the [published split](splits/nano.json).
 
 > [!WARNING]
 > Use an isolated, disposable host with restricted credentials. Docker contains the task shell. Candidate Python, including the agent loop, runs on the **host** with your permissions. The search sends task content and traces to your model endpoint and can incur API charges.
 
 ## First run
 
-Run these commands from the repository root after [installing nanoRSI](../../../README.md). You need Python 3.11+, a running Docker engine, and Harbor on your PATH. The adapter was developed with Harbor 0.28.0.
+Start in the repository root. Follow [model setup](../../../README.md#use-a-model) to install nanoRSI and set `MODEL_ID`, `MODEL_BASE_URL` and `MODEL_KEY_FILE`. Keep that terminal open. Use Python 3.11+, a running Docker engine and Harbor on your PATH. The adapter was developed with Harbor 0.28.0.
+
+### 1. Check the tools
 
 ```bash
 # If Harbor is missing, install it separately with uv.
@@ -16,25 +18,38 @@ harbor --version
 docker info
 ```
 
-Replace the model name and base URL with your chat-completions endpoint settings. Keep the key alone in a file outside the repository. Choose a new workspace directory.
+### 2. Choose a starting point
+
+- **Run the default mini experiment.** Use the commands below. [Check the scale and budget](#choose-the-size-before-you-start) before creating the workspace.
+- **Repeat the GLM-5.3 pilot.** Switch to the [custom split and commands](../../results/terminal-bench-v0.7/#repeat-the-protocol). The test tasks differ from `mini`.
+- **Try the frozen agent.** Prepare the workspace below, then [apply the patch](#try-a-frozen-harness) before starting the search.
+
+### 3. Prepare a new workspace
 
 ```bash
 python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
-  --model YOUR_MODEL --base-url https://example.com/v1 \
-  --api-key-file ~/.nanorsi/keys/provider.key
+  --model "$MODEL_ID" \
+  --base-url "$MODEL_BASE_URL" \
+  --api-key-file "$MODEL_KEY_FILE"
 nanorsi doctor --workspace ./tb
-nanorsi run --workspace ./tb
 ```
 
-`prepare` downloads the task data and caches the verifier’s pinned `uv` binaries under `~/.cache/nanorsi` on first use. It writes the workspace with the model already configured. `doctor` checks the workspace locally. Add `--check-model` for a live connectivity check.
+`prepare` downloads the tasks and caches the verifier's pinned `uv` binaries on first use. It also configures the model. The local check should show `dry run ok` and `train 2, val 2, test 4`. Add `--check-model` to `doctor` only if you want a live connectivity check.
 
-`run` searches on **train**, freezes the winner, scores **test**, writes a report and checks the ledger. Read [the selection rules](../../../docs/specification.md) alongside `tb/reports/report.md`. Compare `tb/harness/` with `tb/harness.final/` to see what survived.
+### 4. Start the model run
+
+```bash
+nanorsi run --workspace ./tb
+cat tb/reports/report.md
+```
+
+`run` searches on **train**, freezes the winner, scores **test**, writes a report and checks the ledger. Repeat the same command to resume. Each completed test evaluation is final. Read the [selection rules](../../../docs/specification.md) alongside the report. Compare `tb/harness/` with `tb/harness.final/` to see what survived.
 
 ## Try a frozen harness
 
 The optional [GLM-5.3 r1B patch](variants/glm53-r1b.patch) captures the agent selected in a two-round search with [this version of nanoRSI](https://github.com/xxwtiancai/nanoRSI/commit/f4082c061cd8408f7f1e0c1e8cb6282f299a92ae). It flags truncated output, adds a self-check skill, requests verification before finishing and accepts a final line of `done` when action parsing fails. The default seed stays available for comparison.
 
-To inspect this variant, prepare a **new** `./tb` workspace as above and stop before the first run. Review the patch, then run these commands from the checkout root on an isolated machine.
+To inspect this variant, complete [step 3](#3-prepare-a-new-workspace) in a **new** workspace. Stop before step 4. Review the patch, then run these commands from the checkout root on an isolated machine.
 
 ```bash
 patch=examples/benchmarks/terminal_bench/variants/glm53-r1b.patch
