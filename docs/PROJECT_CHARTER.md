@@ -1,57 +1,57 @@
 # nanoRSI Charter
 
-nanoRSI is a minimal, auditable implementation of recursive self-improvement with the
-model frozen, written from scratch on the Python standard library — for RSI what
-minimind is for LLM training: small enough to read in an afternoon, complete enough to
-run the whole process, honest enough to be believed.
+nanoRSI makes agent improvement small enough to study on one laptop. A frozen
+model runs tasks through an editable directory called a *harness*. You can read
+the agent loop, follow each proposed change and check why the search kept it.
 
 ## Mission
 
-Two tracks under one name:
+1. **Engineering.** Build a small, auditable implementation of the search in
+   [RRSI](https://arxiv.org/abs/2609.24972). A first-time user should be able
+   to try a scripted example with `nanorsi demo`, then run a configured
+   workspace with `nanorsi run`. Each stage also has its own command.
+2. **Research.** Maintain [daily notes](research/notes/) on RSI papers,
+   classified by the improvement target and the degree of automation used in
+   the [1,250-paper survey](https://arxiv.org/abs/2607.07663).
 
-1. **Engineering track — the loop.** A frozen model, a harness it acts through, and an
-   improver that edits the harness from execution evidence — and whose own instructions
-   sit in the same harness and pass the same gate. The framework must stay runnable end
-   to end (`new → configure → evolve → freeze → eval → report → verify`) and must be
-   evaluated on a benchmark the field recognises, scored by the benchmark's own checks,
-   before any claim is made.
-2. **Research track — the living notes.** A daily document of RSI papers classified on
-   the two axes of the 1,250-paper RSI survey (arXiv 2607.07663), kept under
-   `docs/research/notes/`.
+## What changes
 
-## What "real" means here
+The search can edit the agent's loop in `agent.py`, prompts, settings, skills
+and scripts. Each winning harness becomes the starting point for the next
+round. The search roles and their instructions stay fixed in v0.7. The
+[earlier v0.6 experiment](../examples/results/terminal-bench-v0.6/) separately
+tested whether letting the improver rewrite its own instructions helped.
 
-- **The run is real.** An agent executes tasks in a benchmark's own environment and the
-  benchmark's own tests produce every score. No model's opinion decides anything.
-- **The improvement is real.** A harness is kept only when it passes strictly more
-  validation tasks than its parent, measured in the same session. The test split is
-  scored once, after a freeze, and never feeds back.
-- **The recursion is real and measurable.** The improver may rewrite itself. The
-  iterative mode — the same loop with the improver frozen — is the control that prices
-  what the recursion adds; the result is reported whichever way it falls.
+## How we measure progress
 
-## Constraints that define "nano"
+- The search uses only `train`. A critic screens proposed edits and a dry run
+  checks whether the agent starts. Task checks supply the scores.
+- Candidates must clear a score threshold based on the best result and the
+  noise estimate. Selection also considers token cost and, within the noise
+  band, new structural components. A candidate can win without a higher score.
+  The [specification](specification.md#a-round) gives the exact rule.
+- Freeze before scoring `val`, `test` or an optional `holdout`. Evaluate each
+  archived harness at most once per held-out split. Preserve missing verdicts,
+  rejected edits and inconclusive results.
+- Label scripted demonstrations, published author results and measured local
+  runs separately. Claims of improvement need a controlled comparison on a
+  recognized benchmark with its own checks. Report task exclusions and
+  uncertainty. For Terminal-Bench, check the reference solutions before drawing
+  the split.
 
-Standard library only. Core at most 2,500 lines, modules at most 300, functions at most
-50. One model for the agent and the improver. The default profile completes in about an
-hour and a half on one idle laptop (86 minutes, measured); larger profiles state their
-measured durations. Every rollout, score, improver call, generation and freeze is a hash-chained
-ledger event; reports are derived views. Validation scores drive selection and are the
-only scores the improver sees. Credentials live outside the workspace.
+## What keeps it small
 
-## Honesty rules
+- Python standard library only. The core is capped at 2,500 lines, each module
+  at 300 and each function at 50. [Architecture tests](../tests/test_architecture.py)
+  enforce these limits.
+- Use one model for the agent and all search roles. Keep benchmark adapters in
+  [examples](../examples/). Check upstream licenses and implement methods
+  independently.
+- Target about two hours on an idle laptop for the default benchmark profile.
+  Publish measured durations with the exact version, settings and hardware.
+- Record reservations, trials, search calls, edits and decisions in a
+  hash-chained ledger. Derive reports from the ledger.
 
-Author results are not local reproductions. Negative, null and inconclusive results are
-valid and are kept. nanoRSI does not claim general recursive self-improvement,
-guaranteed gains, accelerating returns, or a hardened sandbox. A task whose own
-reference solution does not pass on the running machine is excluded before any split is
-drawn, and the exclusion is published. Upstream code is borrowed by mechanism shape,
-never copied; licenses are checked before anything is borrowed (Harness² Apache-2.0;
-Terminal-Bench and Harbor Apache-2.0).
-
-## Scope boundaries
-
-The executor and the evaluator are workspace commands behind fixed protocols; the core
-never contains benchmark- or substrate-specific code. The agent loop is fixed code: the
-improver changes text and policy, and nothing the model writes is executed by the loop
-itself. Local execution is trusted; this is not a sandbox.
+Generated Python runs with host permissions, including in Harbor's agent
+process. Read the [execution and credential guidance](../SECURITY.md) before
+running a live search.

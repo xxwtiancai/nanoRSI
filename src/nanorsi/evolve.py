@@ -1,190 +1,260 @@
-"""The loop: evidence → diagnosis → children → objective validation → keep the best.
-
-One harness per generation serves the whole task set. Each generation runs the parent
-on the train split, has the improver diagnose the failures and prescribe children,
-then scores the parent and every valid child on the val split in the same session. A
-child is adopted only if it passes strictly more val tasks than its parent on the
-tasks graded for both; otherwise the generation stalls and the parent stands. In
-`recursive` mode the improver also rewrites itself from the generation record; in
-`iterative` mode it never changes, which is the control that measures what the
-recursion adds. Every rollout, score, improver call and decision is a ledger event."""
+"""RRSI search. Reuse the measured incumbent as evidence and comparator. Each
+candidate is proposed, screened, smoke-tested, measured, and judged against the
+best score and the current cost. Only complete rounds advance the incumbent."""
 from __future__ import annotations
 
 import json
-import threading
-import time
-from concurrent.futures import ThreadPoolExecutor
-from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
-from . import harness, improve, runner, scoring
-from .model import ModelError
+from . import analyze, critic, harness, history, propose, runner, select
+from . import evaluate as measuring
+from .config import ConfigError
+from .evaluate import EvalError, EvalResult
+from .model import SearchFailed
 from .tasks import by_split
 
-ARCHIVE = ".nanorsi/archive"
-TRANSCRIPTS = ".nanorsi/improver"  # what each improver call read and answered
+VARIANTS = "ABCDEFGH"
 
+def evolve(session, tasks: list[dict], notify=None) -> dict:
+    """The baseline when the ledger has none, then every round it does not yet hold."""
+    config, workspace = session.config, session.workspace
+    if not harness.text(workspace / config.constitution).strip():
+        raise ConfigError(f"{config.constitution} is missing or empty: the proposer needs its constitution")
+    if session.ledger.frozen():
+        return summary(session)
+    ids = [task["task_id"] for task in by_split(tasks, "train")]
+    index = {task["task_id"]: task for task in tasks}
+    session.task_ids = ids
+    baseline(session, index, ids)
+    for t in range(config.evolve.rounds):
+        if not session.ledger.count("round", t=t):
+            done = round_(session, t, index, ids)
+            if notify:
+                notify(done)
+    return summary(session)
 
-class BudgetExhausted(RuntimeError):
-    pass
+def summary(session) -> dict:
+    """Where the run stands: the incumbent, its measurement, what was spent."""
+    label, directory, job, result = incumbent_of(session)
+    return {"experiment": session.config.experiment_id, "harness": label, "job": job, "directory": str(directory),
+            "tree_digest": harness.digest(harness.read_tree(directory)),
+            "evolve": {**result.to_json(), "S": round(result.S, 6), "C": round(result.C, 1)},
+            "rounds": len(_rounds(session)), "budget": session.ledger.usage(), "frozen": session.ledger.frozen()}
 
+def _fresh(path: Path) -> Path:
+    """Keep interrupted work for inspection, without inheriting files the new draft never wrote."""
+    if path.exists() or path.is_symlink():
+        path.rename(path.with_name(f"{path.name}.interrupted-{uuid4().hex}"))
+    return path
 
-class Session:
-    """One workspace run: shared budget, ledger and worker pool."""
+def baseline(session, index: dict, ids: list[str]) -> None:
+    """Evaluate(H_0) once: the seed is archived and measured, and fixes the noise band when none is set."""
+    if session.ledger.count("baseline"):
+        return
+    seed = harness.read_tree(session.workspace / session.config.harness_root)
+    harness.validate(seed)
+    harness.write_tree(seed, _fresh(session.state("harness", "seed")))
+    result = measuring.evaluate(session, seed, "seed", index, ids, session.config.evolve.trials, "base", "train")
+    if result.invalid(session.config.evolve.max_missing_frac):
+        raise EvalError(f"the baseline has no verdict for {result.missing} of {result.n_expected} trials; fix the "
+                        "runner and run evolve again: only the missing trials are run again")
+    if session.config.evolve.delta is None:
+        session._record("calibrated", delta=select.calibrate(result, session.config.evolve.delta_z))
+    session._record("baseline", harness="seed", tree_digest=harness.digest(seed), S=round(result.S, 6),
+                    C=round(result.C, 1), missing=result.missing, delta=noise(session))
 
-    def __init__(self, config, model, workspace: Path, ledger):
-        self.config, self.model, self.workspace, self.ledger = config, model, Path(workspace), ledger
-        self.task_ids: list[str] = []
-        self.started = time.monotonic()
-        self._lock = threading.Lock()  # ledger appends and budget checks are atomic; rollouts run outside it
+def round_(session, t: int, index: dict, ids: list[str]) -> dict:
+    """One round: analyze the incumbent's evaluation, draft, measure, select, record."""
+    e = session.config.evolve
+    label, directory, job, incumbent = incumbent_of(session)
+    work = session.state("rounds", f"r{t}")
+    work.mkdir(parents=True, exist_ok=True)
+    traces = analyze.build(session, _rows(session, job), index, work / "traces", e.fail_traces, e.success_traces)
+    report = _analyze(session, t, traces, work, e.analyst_turns)
+    plan, edits = _plan(session, t, incumbent.S), _edits(session)
+    parts = {"constitution": harness.text(session.workspace / session.config.constitution),
+             "history": history.render(edits), "exploration": plan["exploration"], "report": report,
+             "digests": _digests(work), "prune": history.prune_set(edits, t, e.prune_window)}
+    cands = [_draft(session, t, variant, directory, traces, parts, work / variant, plan,
+                    plan["reserved"] if position < e.explore_slots else [])
+             for position, variant in enumerate(VARIANTS[:e.candidates])]
+    for cand in cands:  # evaluate parallelizes the trials. One pool keeps workers a hard limit.
+        if cand.gate_failure is None:
+            _measure(session, cand, index, ids)
+    winner, decisions = select.select_round(cands, incumbent, plan["best"], noise(session), e,
+                                            history.accepted_counts(edits))
+    _close(session, t, cands, winner, decisions, label, incumbent, plan)
+    return {"t": t, "winner": winner.label if winner else None,
+            "candidates": [{"variant": c.variant, "S": None if c.ev is None else round(c.ev.S, 4),
+                            "gate": c.gate_failure} for c in cands]}
 
-    def _charge(self, kind: str):
-        """Reserve budget atomically: with concurrent rollouts, reservations are what the limit bounds."""
-        with self._lock:
-            used = self.ledger.usage()
-            spent = used["rollouts"] if kind == "rollout" else used["improver_calls"]
-            limit = self.config.budget.max_rollouts if kind == "rollout" else self.config.budget.max_improver_calls
-            seconds = self.config.budget.max_seconds
-            if spent >= limit or (seconds and time.monotonic() - self.started > seconds):
-                self.ledger.append("budget_exhausted", kind=kind, used=used)
-                raise BudgetExhausted(f"{kind} budget {limit} reached" if spent >= limit else f"time budget {seconds}s reached")
-            self.ledger.append("reserved", kind=kind)
+def _analyze(session, t: int, traces: list[dict], work: Path, turns: int) -> dict:
+    """The analyst's report, read back from the round's directory when a resumed run already has it."""
+    path = work / "report.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    prior = harness.text(work.parent / f"r{t - 1}" / "report.json") if t else ""
+    return analyze.analyze(session, traces, session.brief.get("analyst", ""),
+                           json.loads(prior) if prior.strip() else {}, work, turns)
 
-    def _record(self, event, **fields):
-        with self._lock:
-            return self.ledger.append(event, **fields)
+def _plan(session, t: int, score: float) -> dict:
+    """What conditions this round's proposals: the edit budget, the stall flag and the components it
+    reserves, and the floor S*."""
+    e = session.config.evolve
+    path = [row["incumbent_S"] for row in _rounds(session)] + [score]
+    untried = [c for c in history.K if c not in history.tried(_edits(session))]
+    stalled = history.stall_flag(path, t, e.stall_window, noise(session))
+    return {"budget": history.budget(t, e.rounds, e.edits_min, e.edits_max), "stalled": stalled,
+            "reserved": untried if stalled and e.explore_slots else [], "best": max(path),
+            "exploration": history.exploration(t, stalled, untried, e.explore_slots)}
 
-    def rollout(self, task, tree, label, run_dir) -> runner.Rollout:
-        self._charge("rollout")
-        result = runner.run(self.config, self.model, self.workspace, task, tree, label, run_dir)
-        self._record("rollout", **result.record())
-        return result
+def _draft(session, t: int, variant: str, directory: Path, traces: list[dict], parts: dict, out: Path,
+           plan: dict, reserved: list[str]) -> select.Candidate:
+    """One candidate: proposed, screened and dried — or stopped at a gate, with the reason kept."""
+    cand = select.Candidate(variant, f"r{t}{variant}")
+    _fresh(out).mkdir(parents=True)
+    try:
+        proposal, verdict = _admitted(session, directory, traces, parts, out, plan["budget"], reserved)
+    except SearchFailed as failure:
+        cand.gate_failure, cand.detail = "search_failed", str(failure)[:600]
+        return cand
+    if proposal is None:
+        cand.gate_failure = "no_proposal"
+        cand.detail = (verdict or {}).get("repair") or "the proposer ended without a usable proposal"
+        return cand
+    cand.edits, cand.tree = proposal["edits"], proposal["tree"]
+    cand.job = f"{cand.label}-{harness.digest(cand.tree)}"
+    cand.detail = "; ".join(verdict["reasons"])[:300]
+    smoke = runner.dry_run(Path(proposal["root"]))
+    gates = {"critic": verdict, "smoke": smoke, "edits": cand.edits}
+    (out / "gates.json").write_text(json.dumps(gates, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "diff.patch").write_text(proposal["diff"], encoding="utf-8")
+    if not smoke["ok"]:
+        cand.gate_failure, cand.detail = "smoke_fail", smoke["error"]
+        return cand
+    harness.write_tree(cand.tree, _fresh(session.state("harness", cand.label)))
+    return cand
 
-    def improver(self, name: str, call, **fields) -> tuple:
-        """One improver call under budget: (result, error). A failed call is ledgered, never raised.
-        `call(transcript_path)` receives the file its whole exchange is filed in."""
-        self._charge("improver")
-        transcript = self.workspace / TRANSCRIPTS / f"{self.ledger.usage()['improver_calls']:03d}-{name}.md"
-        result, usage, error = None, {}, ""
-        try:
-            result, usage = call(transcript)
-        except (ModelError, harness.HarnessError, ValueError, KeyError, TypeError) as failure:
-            error = f"{type(failure).__name__}: {failure}"[:400]
-        self._record("improver", name=name, usage=usage, error=error,
-                     transcript=str(transcript.relative_to(self.workspace)), **fields)
-        return result, error
+def _admitted(session, directory: Path, traces: list[dict], parts: dict, out: Path, budget: int,
+              reserved: list[str]) -> tuple:
+    """Propose and screen, repairing a refused proposal while repair rounds remain: (proposal,
+    verdict), or (None, the last verdict) when nothing was admitted."""
+    before = harness.read_tree(directory)
+    repair, verdict = "", None
+    for attempt in range(session.config.evolve.repair_rounds + 1):
+        room = out / f"attempt{attempt + 1}"
+        # the working copy is a directory of its own: the transcript beside it is not part of the harness
+        proposal = propose.propose(session, room / "harness", before, traces, parts, room, budget=budget,
+                                   reserved=reserved, repair=repair, turns=session.config.evolve.proposer_turns)
+        if proposal is None:
+            return None, verdict
+        verdict = critic.screen(session, proposal, session.brief.get("critic", ""), room)
+        if verdict["ok"]:
+            return proposal, verdict
+        repair = "\n".join(verdict["reasons"]) + (f"\n{verdict['repair']}" if verdict.get("repair") else "")
+    return None, verdict
 
-    def map(self, fn, items):
-        """Run independent rollouts concurrently, results in input order."""
-        workers = min(self.config.runner.workers, len(items))
-        if workers <= 1:
-            return [fn(item) for item in items]
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(fn, items))
+def _measure(session, cand: select.Candidate, index: dict, ids: list[str]) -> None:
+    """Evaluate a surviving candidate on the whole evolve set; an evaluation with too many verdictless
+    trials never reaches the selection."""
+    cand.ev = measuring.evaluate(session, cand.tree, cand.label, index, ids, session.config.evolve.trials,
+                                 cand.job, "train")
+    if cand.ev.invalid(session.config.evolve.max_missing_frac):
+        cand.gate_failure, cand.detail = "eval_invalid", f"{cand.ev.missing} of {cand.ev.n_expected} trials had no verdict"
 
-    def evaluate(self, tasks: list[dict], tree: dict, label: str, split: str) -> list[dict]:
-        return scoring.evaluate(self, tasks, tree, label, split)
+def _close(session, t: int, cands: list, winner, decisions: list, label: str, incumbent: EvalResult, plan: dict) -> None:
+    """The round in the ledger: one event per edit with its measurement and verdict, then the round."""
+    for cand, decision in zip(cands, decisions):
+        _record_edits(session, t, cand, decision, cand is winner)
+    session._record("round", t=t, budget=plan["budget"], stalled=plan["stalled"], reserved=plan["reserved"],
+                    delta=noise(session), incumbent=label, incumbent_S=round(incumbent.S, 6), best=plan["best"],
+                    winner=winner.label if winner else None, winner_job=winner.job if winner else None,
+                    standing=winner.label if winner else label,
+                    candidates=[{"variant": c.variant, "label": c.label, "gate_failure": c.gate_failure,
+                                 "tree_digest": harness.digest(c.tree) if c.ev else None,
+                                 "edits": len(c.edits), "detail": c.detail[:300], "decision": d.to_json()}
+                                for c, d in zip(cands, decisions)])
 
+def _record_edits(session, t: int, cand: select.Candidate, decision, won: bool) -> None:
+    """One event per edit of one candidate; a candidate stopped at a gate gets one event without a measurement."""
+    measured = cand.ev is not None and cand.gate_failure is None
+    outcome = ("ACCEPTED" if won else "LOST" if decision.admissible else "REJECTED") if measured else cand.gate_failure
+    for edit in cand.edits or [{}]:
+        session._record("edit", t=t, variant=cand.variant, label=cand.label, edit_id=edit.get("id"),
+                        component=edit.get("component"), hypothesis=edit.get("hypothesis"),
+                        targets_mode=edit.get("targets_mode"), delta_S=decision.delta_S if measured else None,
+                        delta_C=decision.delta_C if measured else None, accepted=won, outcome=outcome,
+                        S=None if cand.ev is None else round(cand.ev.S, 6),
+                        C=None if cand.ev is None else round(cand.ev.C, 1), bundle=len(cand.edits),
+                        detail=(cand.detail or decision.reason)[:600])
 
-def standing(session: Session, seed: dict) -> tuple[str, dict]:
-    """The harness that stands now: the seed, or the last accepted child."""
-    return _parent(session, _history(session.ledger), seed)
+def freeze(session) -> dict:
+    """End the search: the standing harness is frozen with its digest. Only scoring may follow."""
+    if session.ledger.frozen():
+        raise EvalError("this workspace is already frozen")
+    if not session.ledger.count("baseline"):
+        raise EvalError("nothing to freeze: run `nanorsi evolve` first")
+    label, directory, job, result = incumbent_of(session)
+    frozen = {"harness": label, "job": job, "tree_digest": harness.digest(harness.read_tree(directory))}
+    session._record("freeze", rounds=len(_rounds(session)), evolve_S=round(result.S, 6), evolve_C=round(result.C, 1), **frozen)
+    return frozen
 
+def score(session, label: str, tasks: list[dict], split: str) -> EvalResult:
+    """Score an archived harness on a split that is scored once, after a freeze."""
+    if split == "train" or not session.ledger.frozen():
+        raise EvalError("val, test and holdout are scored only after `nanorsi freeze`")
+    index = {task["task_id"]: task for task in tasks}
+    ids = [task["task_id"] for task in by_split(tasks, split)]
+    if not ids:
+        raise EvalError(f"the {split} split has no tasks in this workspace")
+    tree = archive(session, label)
+    return measuring.evaluate(session, tree, label, index, ids, session.config.evolve.trials, label, split)
 
-def evolve(session: Session, tasks: list[dict], seed: dict, notify=None) -> dict:
-    """Advance the workspace through its generations. Resumable: finished work is never redone."""
-    config = session.config
-    session.task_ids = [task["task_id"] for task in tasks]
-    history = _history(session.ledger)
-    parent_label, parent = standing(session, seed)
-    if not session.ledger.count("scored", label="seed/val", split="val"):
-        session.evaluate(by_split(tasks, "val"), parent, "seed/val", "val")
-    for generation in range(len(history) + 1, config.experiment.generations + 1):
-        record = _generation(session, tasks, parent, parent_label, generation, history)
-        tree = record.pop("tree")
-        history.append(record)
-        if notify:
-            notify(record)
-        if record["decision"] == "accept":
-            parent_label, parent = record["chosen"], tree
-    return {"final_label": parent_label, "final": parent, "generations": history}
+def archive(session, label: str) -> dict:
+    """Only ledger labels, never caller-supplied paths or an edited copy of a measured tree."""
+    expected = {}
+    for row in session.ledger.events():
+        if row["event"] in ("baseline", "freeze"):
+            expected[row["harness"]] = row["tree_digest"]
+        elif row["event"] == "round":
+            expected.update((c["label"], c["tree_digest"]) for c in row["candidates"] if c.get("tree_digest"))
+    if label not in expected:
+        raise EvalError(f"no archived harness named {label!r}")
+    tree = harness.read_tree(session.state("harness", label))
+    if harness.digest(tree) != expected[label]:
+        raise EvalError(f"archived harness {label!r} changed or is missing; restore the measured files")
+    return tree
 
+def incumbent_of(session) -> tuple:
+    """The standing harness — the last round's winner, else the seed — with the job that measured it."""
+    last = next((row for row in reversed(_rounds(session)) if row.get("winner")), None)
+    label, job = (last["winner"], last["winner_job"]) if last else ("seed", "base")
+    directory = session.state("harness", label)
+    if session.ledger.count("baseline"):
+        archive(session, label)
+    result = measuring.collect(job, label, session.config.evolve.trials, "train", _rows(session, job))
+    return label, directory, job, result
 
-def _generation(session: Session, tasks: list[dict], parent: dict, parent_label: str, generation: int, history: list) -> dict:
-    # A generation interrupted and resumed gets a new attempt prefix, so a re-prescribed child never
-    # inherits the scored rows of the child it replaces. Evidence and parent labels are tied to the
-    # parent's tree and are safely reused.
-    attempt = session.ledger.count("generation_started", generation=generation) + 1
-    session.ledger.append("generation_started", generation=generation, attempt=attempt, parent=parent_label)
-    prefix = f"g{generation}" if attempt == 1 else f"g{generation}/a{attempt}"
-    train, val = by_split(tasks, "train"), by_split(tasks, "val")
-    evidence = session.evaluate(train, parent, f"g{generation}/evidence", "train") + _val_rows(session, parent_label)
-    families, diagnose_error = improve.diagnose(session, parent, evidence)
-    prescriber, self_record = parent, None
-    if session.config.experiment.mode == "recursive" and history:
-        self_record, _error = improve.self_edit(session, parent, history)
-        prescriber = self_record["tree"] if self_record else parent
-    children = _children(session, prescriber, families or [], history, prefix)
-    valid = [child for child in children if not child["error"]]
-    rows = {child["index"]: session.evaluate(val, child["tree"], f"{prefix}/c{child['index']}", "val") for child in valid}
-    own = session.evaluate(val, parent, f"g{generation}/parent", "val") if valid else []  # nothing to compare against
-    for child in valid:
-        child["val_passed"], child["parent_passed"], child["graded_n"] = _compare(own, rows[child["index"]])
-        child["adopted"] = child["val_passed"] > child["parent_passed"]
-    record = {"generation": generation, "mode": session.config.experiment.mode, "parent": parent_label,
-              "families": [family["name"] for family in families or []], "diagnose_error": diagnose_error,
-              "self_edit": {key: self_record[key] for key in ("files", "rationale")} if self_record else None,
-              "children": [{key: value for key, value in child.items() if key != "tree"} for child in children],
-              "decision": "stall", "chosen": None, "tree": parent}
-    best = max(valid, key=lambda child: child["val_passed"] - child["parent_passed"], default=None)
-    if best is not None and best["adopted"]:
-        record.update(decision="accept", chosen=f"{prefix}/c{best['index']}", tree=best["tree"])
-    session.ledger.append("generation", **{key: value for key, value in record.items() if key != "tree"})
-    return record
+def noise(session) -> float:
+    """The noise band delta: the configured value, else the one calibrated at the baseline."""
+    if session.config.evolve.delta is not None:
+        return session.config.evolve.delta
+    rows = [row for row in session.ledger.events() if row.get("event") == "calibrated"]
+    if not rows:
+        raise EvalError("there is no noise band: set [evolve] delta or run the baseline")
+    return float(rows[-1]["delta"])
 
+def _rows(session, job: str) -> list[dict]:
+    """The latest attempt per trial, including any retry that replaced a missing verdict."""
+    return list(measuring.trials(session, job, "train").values())
 
-def _val_rows(session: Session, parent_label: str) -> list[dict]:
-    """The parent's own validation rollouts, already paid for. A small train split can be all passes while
-    validation still fails; those failures are evidence too. Test rollouts never are."""
-    label = "seed/val" if parent_label == "seed" else parent_label
-    return [{**row} for row in session.ledger.events()
-            if row.get("event") == "scored" and row.get("split") == "val" and row.get("label") == label]
+def _rounds(session) -> list[dict]:
+    return sorted((row for row in session.ledger.events() if row.get("event") == "round"), key=lambda row: row["t"])
 
+def _edits(session) -> list[dict]:
+    return [row for row in session.ledger.events() if row.get("event") == "edit"]
 
-def _children(session: Session, tree: dict, families: list[dict], history: list, prefix: str) -> list[dict]:
-    """One prescription per failure family; an invalid one is kept in the record and never evaluated."""
-    children = []
-    for index, family in enumerate(families[:session.config.experiment.children], 1):
-        child, error = improve.prescribe(session, tree, family, history)
-        row = {"index": index, "error": error}
-        if child:
-            row.update({key: child[key] for key in ("family", "hypothesis", "expected", "files", "usage")})
-            row["tree"] = child["tree"]
-            harness.write_tree(child["tree"], session.workspace / ARCHIVE / prefix / f"c{index}")
-        children.append(row)
-    return children
-
-
-def _compare(parent_rows: list[dict], child_rows: list[dict]) -> tuple[float, float, int]:
-    """(child passed, parent passed, graded n) over the tasks graded for both in the same session."""
-    parent_by_task = {row["task"]: row for row in parent_rows if row["graded"]}
-    common = [row for row in child_rows if row["graded"] and row["task"] in parent_by_task]
-    return (sum(row["reward"] for row in common),
-            sum(parent_by_task[row["task"]]["reward"] for row in common), len(common))
-
-
-def _history(ledger) -> list[dict]:
-    return [{**row} for row in ledger.events() if row.get("event") == "generation"]
-
-
-def _parent(session: Session, history: list[dict], seed: dict) -> tuple[str, dict]:
-    """The standing harness: the seed, or the last accepted child restored from the archive."""
-    accepted = [row for row in history if row.get("decision") == "accept"]
-    if not accepted:
-        return "seed", seed
-    generation, child = accepted[-1]["chosen"].split("/", 1)
-    return accepted[-1]["chosen"], harness.read_tree(session.workspace / ARCHIVE / generation / child)
-
-
-def tree_digest(tree: dict) -> str:
-    return sha256(json.dumps(tree, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+def _digests(work: Path) -> list[dict]:
+    return [json.loads(path.read_text(encoding="utf-8")) for path in sorted((work / "digests").glob("*.json"))] \
+        if (work / "digests").is_dir() else []

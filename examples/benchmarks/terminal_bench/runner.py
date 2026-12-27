@@ -4,8 +4,9 @@ Protocol: NANORSI_REQUEST {task, harness_dir, output_dir, label} -> one Harbor t
 `NanoAgent` on that task under that harness -> NANORSI_RESULT, plus `score.json` fused
 from Harbor's own verifier. Run and scoring cannot be split here: the tests must execute
 in the container the agent just used. A trial whose verifier could not run for
-infrastructure reasons, or whose host went to sleep while the agent worked, is left
-ungraded — it is never scored zero — and gets one fresh trial. A graded trial is never
+infrastructure reasons, whose tests could not fetch a package they needed, or whose host
+went to sleep while the agent worked, is left ungraded — it is never scored zero — and
+gets one fresh trial. A graded trial is never
 repeated, so the retry cannot shop for a better result. A trial that passed is graded
 whatever else its logs say: its tests ran to the end.
 
@@ -36,6 +37,8 @@ INFRA_MARKERS = (
     "Could not get lock /var/lib/dpkg",
     "Temporary failure resolving",
 )
+TESTS_STARTED = "test session starts"  # pytest's banner: what follows it is the tests' own output
+APT_FETCH_FAILURES = ("E: Failed to fetch", "E: Unable to fetch some archives")
 
 
 def bounded(command: str, timeout_s: int) -> str:
@@ -88,6 +91,16 @@ def infra_failure(trial: Path) -> str:
     return ""
 
 
+def tests_fetch_failure(text: str) -> str:
+    """The apt marker if a package fetch failed inside the tests themselves, or an empty string. In the test script's
+    preamble a failed fetch costs nothing — the uv it installs is seeded and the tests still run — and a failure
+    in front of a genuine zero must not void it. Once the tests have started, they needed a package the network
+    did not deliver, and a zero then measures the network: the first v0.7 pilot graded one such trial against
+    the harness (git-multibranch, `expect` under `set -e`, a 502 from the mirror)."""
+    start = text.find(TESTS_STARTED)
+    return next((marker for marker in APT_FETCH_FAILURES if start >= 0 and marker in text[start:]), "")
+
+
 def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     """Write result.json and — when the verifier ran — score.json. Returns the infra marker, if any."""
     trial = trial_root(jobs)
@@ -101,6 +114,11 @@ def _collect(run_dir: Path, jobs: Path, seconds: float) -> str:
     exception = result.get("exception_info") or {}
     error = " ".join(part for part in (own.get("error"), exception.get("exception_message")) if part)
     infra = infra_failure(trial)
+    tests = trial / "verifier" / "test-stdout.txt"
+    if tests.is_file():  # what the tests said, for the analyst to read next to the trajectory
+        said = tests.read_text(encoding="utf-8", errors="replace")
+        (run_dir / "verifier.txt").write_text(said[-12000:], encoding="utf-8")
+        infra = infra or tests_fetch_failure(said)
     reward = ((result.get("verifier_result") or {}).get("rewards") or {}).get("reward")
     passed = reward is not None and reward >= 1.0
     infra = "" if passed else infra  # a pass is a pass: a marker elsewhere in the logs does not void it
@@ -125,7 +143,7 @@ def _harbor(jobs: Path, env: dict, task_dir: str, budget: int) -> str:
     command = [os.environ.get("NANORSI_HARBOR", "harbor"), "run", "-p", task_dir, "-a", "harbor_agent:NanoAgent",
                "-c", str(Path.cwd() / "harbor_config.yaml"), "-o", str(jobs), "--job-name", "trial", "-n", "1"]
     try:
-        proc = subprocess.run(command, cwd=str(HERE), env=env, capture_output=True, text=True, timeout=budget + 2400)
+        proc = subprocess.run(command, check=False, cwd=str(HERE), env=env, capture_output=True, text=True, timeout=budget + 2400)
         (jobs.parent / "harbor.log").write_text(proc.stdout[-20000:] + "\n--stderr--\n" + proc.stderr[-20000:], encoding="utf-8")
         return ""
     except subprocess.TimeoutExpired as failure:

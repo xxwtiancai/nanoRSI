@@ -1,12 +1,14 @@
-"""The built-in terminal agent: the "self" the loop improves.
+"""The agent loop of the seed harness. One JSON action per turn, fenced bodies for file content.
 
-One JSON action line per turn, fenced bodies for file content — the reply grammar the
-whole package uses. What models do when they slip is tolerated rather than wasted (see
-`parse_action`); a rejected reply is never echoed back, so one lapse does not teach the
-next. The loop itself is fixed code; its knobs are `policy.toml` and its knowledge is
-the harness text, so every improvement is a readable diff. A shell is any object with
-`exec(command, timeout_s) -> (returncode, output)`, which lets the same loop run on a
-local directory or inside a benchmark sandbox."""
+What models do when they slip is tolerated rather than wasted (see `parse_action`): a rejected
+reply is never echoed back, so one lapse does not teach the next. Everything the loop reads —
+the prompt files beside it, `policy.toml`, the skills — is part of the harness, and so is this
+file: the search may rewrite all of it.
+
+Contract with the runner, `ctx`: `instruction`, `harness_dir`, `time_budget_s`,
+`model.call(messages) -> (text, usage)`, `shell.exec(command, timeout_s) -> (returncode,
+output)` and `note(text)`. `run(ctx)` returns a Result whose `error` begins with
+"model call failed" only when the endpoint failed, and is empty when the agent said done."""
 from __future__ import annotations
 
 import json
@@ -14,11 +16,9 @@ import re
 import secrets
 import shlex
 import time
-from dataclasses import dataclass, field
-from pathlib import PurePosixPath
-
-from . import harness
-from .model import ModelError
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 TOOLS = (
     "You act through one JSON action per turn. The first line of every reply MUST be exactly one JSON object:\n"
@@ -32,76 +32,118 @@ TOOLS = (
 VERIFY_NUDGE = ("Before you finish: re-read the task statement, check the workspace against every requirement "
                 "with a concrete command, fix anything missing, then say done again.")
 LOOP_NUDGE = "You repeated the same action with the same result. Change approach."
+MODEL_FAILED = "model call failed"  # what the scorer reads as "the endpoint failed this rollout"
+DEFAULTS = {"max_steps": 40, "command_timeout_s": 120, "tool_output_chars": 4000, "recent_steps": 12,
+            "verify_before_done": False, "loop_limit": 3, "reminder_every": 0, "reminder_text": ""}
 _DONE = object()
-MODEL_FAILED = "model call failed"  # the endpoint failed the rollout; scoring leaves it ungraded
 _DISCARDED = "[invalid reply discarded]"
-_NATIVE = re.compile(r"<tool_call>\s*bash\b[^:\n>]*[:>]\s*(.*?)</arg_value>", re.S)  # a model's own tool-call syntax
+_SKILL_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+_NATIVE = re.compile(r"<tool_call>\s*bash\b[^:\n>]*[:>]\s*(.*?)</arg_value>", re.DOTALL)  # a model's own tool-call syntax
 _NATIVE_PATH = re.compile(r"<tool_call>\s*(read|write|edit)\b[^:\n>]*[:>][ \t]*([^\s{}\x22\x27]*)")
-_LOOSE = re.compile(r'^\s*\{\s*"tool"\s*:\s*"(\w+)"\s*,\s*"cmd"\s*:\s*"(.*?)"\s*\}\s*$', re.S)  # a command typed with unescaped quotes
+_LOOSE = re.compile(r'^\s*\{\s*"tool"\s*:\s*"(\w+)"\s*,\s*"cmd"\s*:\s*"(.*?)"\s*\}\s*$', re.DOTALL)  # quotes left unescaped
 _UNESCAPE = re.compile(r'\\(["\\])')  # of the JSON escapes, honour only \" and \\ ; the shell reads the rest as typed
-_FENCED = re.compile(r"```[a-zA-Z0-9_.-]*\n(.*?)```", re.S)
+_FENCED = re.compile(r"```[a-zA-Z0-9_.-]*\n(.*?)```", re.DOTALL)
+_OPENS = re.compile(r'\{\s*"')
+_CLOSE = re.compile(r"\}[ \t]*(?=$|</arg_value>)", re.MULTILINE)
+_STAMP = re.compile(r"^\[exit \d+\]$")
+
+
+class BadReply(ValueError):
+    """A reply with no action in it."""
+
+
+class EndpointFailed(RuntimeError):
+    """The model call raised. What it raised came from the runner: the endpoint, or the clock."""
 
 
 @dataclass
-class AgentResult:
+class Result:
     steps: int
     finished: bool
     trajectory: str
-    usage: dict = field(default_factory=dict)
-    error: str = ""
-    seconds: float = 0.0
+    usage: dict
+    error: str
+    seconds: float
 
 
 class _Loop:
-    def __init__(self, model, system, instruction, tree, shell, policy):
-        self.model, self.tree, self.shell, self.policy = model, tree, shell, policy
-        self.task = f"# TASK\n{instruction}"
+    def __init__(self, ctx, system: str, policy: dict):
+        self.ctx, self.shell, self.policy = ctx, ctx.shell, policy
+        self.task = f"# TASK\n{ctx.instruction}"
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": self.task}]
         self.steps: list[tuple[str, str, float]] = []  # (model reply, observation, seconds)
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         self.verified, self.repeat, self.last = False, 0, ""
 
+    def call(self) -> tuple[str, dict]:
+        try:
+            return self.ctx.model.call(self.messages)
+        except Exception as failure:  # the runner raises for the endpoint and for the clock, and for nothing else
+            raise EndpointFailed(f"{type(failure).__name__}: {failure}"[:300]) from failure
+
     def turn(self) -> str:
-        text, spent = self.model.call(self.messages)
+        text, spent = self.call()
         for key in self.usage:
             self.usage[key] += spent.get(key, 0)
         try:
             head, bodies = parse_action(text)
-        except ModelError as failure:
+        except BadReply as failure:
             _append(self, text, f"INVALID REPLY ({failure}). Answer again: one JSON action line first.", 0.0)
             return "running"
         tick = time.monotonic()
-        observation, stop = _nudge(head, _act(head, bodies, self.tree, self.shell, self.policy), self)
+        observation, stop = _nudge(head, _act(head, bodies, self), self)
         _append(self, text, "" if observation is _DONE else observation, time.monotonic() - tick)
         return "done" if stop else "running"
 
 
-def run_agent(model, instruction: str, tree: dict, shell, *, harness_dir: str, policy: dict | None = None,
-              time_budget_s: float = 0) -> AgentResult:
+def run(ctx) -> Result:
     """Run the loop until the agent says done, hits a policy limit or runs out of time."""
-    policy = policy or harness.POLICY_DEFAULTS
-    system = (harness.render_always_on(tree) + f"\n\n---\n\n{TOOLS}"
-              + f"\n\n# HARNESS DIRECTORY\nHelper scripts live under {harness_dir}.")
-    loop = _Loop(model, system, instruction, tree, shell, policy)
-    started, state = time.monotonic(), "running"
+    root = Path(ctx.harness_dir)
+    if not root.is_dir():  # read where this loop runs; a directory that is not there is a wiring fault, not a harness
+        raise FileNotFoundError(f"the harness directory {ctx.harness_dir} is not where this loop runs")
+    policy = _policy(root)
+    prompt = _system(root)
+    scripts = getattr(ctx, "script_dir", "") or ctx.harness_dir
+    system = prompt + f"\n\n---\n\n{TOOLS}\n\n# HARNESS DIRECTORY\nSkills and helper scripts live under {scripts}."
+    loop = _Loop(ctx, system, policy)
+    loaded = (f"{len(list(root.glob('*.md')))} prompt files, {len(prompt)} chars; "
+              f"policy max_steps {policy['max_steps']}, command_timeout_s {policy['command_timeout_s']}")
+    started = time.monotonic()
+    deadline = started + ctx.time_budget_s
+    state = "running"
     try:
         while len(loop.steps) < policy["max_steps"]:
-            if time_budget_s and time.monotonic() - started > time_budget_s:
+            if time.monotonic() >= deadline:
                 state = "timeout"
                 break
             state = loop.turn()
             if state != "running":
                 break
-    except ModelError as failure:
+    except EndpointFailed as failure:
         # a call cut by the time the caller had left ends the rollout as the budget, not as a fault of the endpoint
-        state = "timeout" if time_budget_s and time.monotonic() - started > time_budget_s else "model_error"
+        state = "timeout" if time.monotonic() >= deadline - 1 else "model_error"
         if state == "model_error":
             loop.steps.append(("[MODEL ERROR]", str(failure), 0.0))
     state = "limited" if state == "running" else state
     error = {"timeout": "time budget reached", "limited": f"max_steps {policy['max_steps']} reached",
              "model_error": MODEL_FAILED}.get(state, "")
-    return AgentResult(len(loop.steps), state == "done", _render(loop, state), loop.usage, error,
-                       time.monotonic() - started)
+    return Result(len(loop.steps), state == "done", _render(loop, state, loaded), loop.usage, error, time.monotonic() - started)
+
+
+def _policy(root: Path) -> dict:
+    """`policy.toml` over the defaults; a file that cannot be read leaves the defaults in place."""
+    try:
+        data = tomllib.loads((root / "policy.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        data = {}
+    return {**DEFAULTS, **{key: data[key] for key in DEFAULTS if key in data}}
+
+
+def _system(root: Path) -> str:
+    """The always-on prompt: every markdown file beside the loop, the system prompt first."""
+    files = sorted(root.glob("*.md"), key=lambda path: (path.name != "systemprompt.md", path.name))
+    parts = [f"# {path.stem.upper()}\n{path.read_text(encoding='utf-8').strip()}" for path in files]
+    return "\n\n".join(parts)
 
 
 def parse_action(text: str) -> tuple[dict, list[str]]:
@@ -112,16 +154,12 @@ def parse_action(text: str) -> tuple[dict, list[str]]:
     text = text.replace("<|assistant|>", "\n")
     try:
         head = _object(text)
-    except ModelError:
+    except BadReply:
         head = _native(text)
     bodies = _FENCED.findall(text)
     if head.get("tool") == "write" and not bodies and isinstance(head.get("content"), str):
         bodies = [head["content"]]
     return head, bodies
-
-
-_OPENS = re.compile(r'\{\s*"')
-_CLOSE = re.compile(r"\}[ \t]*(?=$|</arg_value>)", re.M)
 
 
 def _object(text: str) -> dict:
@@ -138,11 +176,12 @@ def _object(text: str) -> dict:
             continue
         if isinstance(head, dict) and "tool" in head:
             return head
-    for start, end in reversed([(start, found.start()) for start in opens for found in _CLOSE.finditer(text, start)]):
+    loose = [(start, found.start()) for start in opens for found in _CLOSE.finditer(text, start)]
+    for start, end in reversed(loose):
         found = _LOOSE.match(text[start:end + 1])
         if found:
             return {"tool": found.group(1), "cmd": _UNESCAPE.sub(r"\1", found.group(2))}
-    raise ModelError("reply has no JSON action")
+    raise BadReply("reply has no JSON action")
 
 
 def _native(text: str) -> dict:
@@ -150,10 +189,9 @@ def _native(text: str) -> dict:
     call, line = _NATIVE.search(text), _NATIVE_PATH.search(text)
     if call:
         return {"tool": "bash", "cmd": call.group(1).strip()}
-    path = line.group(2).strip() if line else ""
-    if path:
+    if line and (path := line.group(2).strip()):
         return {"tool": line.group(1), "path": path}
-    raise ModelError("reply has no JSON action")
+    raise BadReply("reply has no JSON action")
 
 
 def _shown(action: str, observation: str) -> str:
@@ -163,7 +201,8 @@ def _shown(action: str, observation: str) -> str:
 
 def _append(loop: _Loop, action: str, observation: str, seconds: float) -> None:
     loop.steps.append((action, observation, seconds))
-    loop.messages += [{"role": "assistant", "content": _shown(action, observation)}, {"role": "user", "content": observation}]
+    loop.messages += [{"role": "assistant", "content": _shown(action, observation)},
+                      {"role": "user", "content": observation}]
     _condense(loop)
 
 
@@ -174,11 +213,21 @@ def _condense(loop: _Loop) -> None:
         return
     older = loop.steps[:-keep]
     digest = "# EARLIER STEPS (condensed; inspect the workspace if you need details)\n" + "\n".join(
-        f"{n}. {_one(_shown(action, observation), 160)} -> {_one(observation, 120)}"
+        f"{n}. {_first(_shown(action, observation), 160)} -> {_first(observation, 120)}"
         for n, (action, observation, _s) in enumerate(older, 1))
-    loop.messages = loop.messages[:1] + [{"role": "user", "content": loop.task + "\n\n" + digest}]
+    loop.messages = [loop.messages[0], {"role": "user", "content": loop.task + "\n\n" + digest}]
     for action, observation, _s in loop.steps[-keep:]:
         loop.messages += [{"role": "assistant", "content": action}, {"role": "user", "content": observation}]
+
+
+def _first(text: str, limit: int) -> str:
+    """The first line that says something. The `[exit N]` stamp in front of an observation is not it:
+    the first Terminal-Bench study condensed every older step to that stamp alone."""
+    lines = [part.strip() for part in text.splitlines() if part.strip()]
+    if len(lines) > 1 and _STAMP.match(lines[0]):
+        lines = lines[1:]
+    line = lines[0] if lines else ""
+    return line if len(line) <= limit else line[:limit] + "…"
 
 
 def _nudge(head: dict, observation, loop: _Loop):
@@ -200,33 +249,33 @@ def _nudge(head: dict, observation, loop: _Loop):
     return observation + "".join(f"\n\n[REMINDER] {note}" for note in notes), False
 
 
-def _act(head: dict, bodies: list[str], tree: dict, shell, policy: dict):
+def _act(head: dict, bodies: list[str], loop: _Loop):
     tool = head.get("tool")
     if tool == "bash":
         cmd = str(head.get("cmd", ""))
-        return _exec(cmd, shell, policy) if cmd.strip() else "ERROR: bash needs a cmd"
+        return _exec(cmd, loop) if cmd.strip() else "ERROR: bash needs a cmd"
     if tool == "read":
-        return _exec(f"cat -- {shlex.quote(str(head.get('path', '')))}", shell, policy)
+        return _exec(f"cat -- {shlex.quote(str(head.get('path', '')))}", loop)
     if tool == "write":
-        return _write(head.get("path"), bodies, shell, policy)
+        return _write(head.get("path"), bodies, loop)
     if tool == "edit":
-        return _edit(head.get("path"), bodies, shell, policy)
+        return _edit(head.get("path"), bodies, loop)
     if tool == "load_skill":
-        return _skill(head.get("name"), tree)
+        return _skill(head.get("name"), Path(loop.ctx.harness_dir))
     if tool == "done":
         return _DONE
     return f"ERROR: unknown tool {tool!r}"
 
 
-def _exec(cmd: str, shell, policy: dict, timeout_s: int | None = None) -> str:
+def _exec(cmd: str, loop: _Loop, timeout_s: int | None = None) -> str:
     try:
-        code, output = shell.exec(cmd, timeout_s or policy["command_timeout_s"])
-    except (OSError, ValueError) as error:
-        return f"ERROR: {type(error).__name__}: {error}"
-    return f"[exit {code}]\n" + _clip(str(output), policy["tool_output_chars"])
+        code, output = loop.shell.exec(cmd, timeout_s or loop.policy["command_timeout_s"])
+    except Exception as error:  # the runner refuses a command once the time is spent; report it and let the loop end
+        raise EndpointFailed(f"{type(error).__name__}: {error}"[:300]) from error
+    return f"[exit {code}]\n" + _clip(str(output), loop.policy["tool_output_chars"])
 
 
-def _write(path, bodies: list[str], shell, policy: dict) -> str:
+def _write(path, bodies: list[str], loop: _Loop) -> str:
     path = str(path or "")
     if not path:
         return "ERROR: write needs a path"
@@ -237,30 +286,31 @@ def _write(path, bodies: list[str], shell, policy: dict) -> str:
     while mark in content:
         mark += "_"
     parent = shlex.quote(str(PurePosixPath(path).parent))
-    return _exec(f"mkdir -p -- {parent} && cat > {shlex.quote(path)} <<'{mark}'\n{content}{mark}", shell, policy)
+    return _exec(f"mkdir -p -- {parent} && cat > {shlex.quote(path)} <<'{mark}'\n{content}{mark}", loop)
 
 
-def _edit(path, bodies: list[str], shell, policy: dict) -> str:
+def _edit(path, bodies: list[str], loop: _Loop) -> str:
     path = str(path or "")
     if not path:
         return "ERROR: edit needs a path"
     if len(bodies) < 2:
         return "ERROR: edit takes two fenced blocks: the text to replace, then its replacement"
-    code, current = shell.exec(f"cat -- {shlex.quote(path)}", policy["command_timeout_s"])
+    code, current = loop.shell.exec(f"cat -- {shlex.quote(path)}", loop.policy["command_timeout_s"])
     if code != 0:
         return f"ERROR: cannot read {path}: {_clip(str(current), 400)}"
     hits = str(current).count(bodies[0])
     if hits != 1:
         return f"ERROR: the text to replace matches {hits} times in {path}; it must match exactly once"
-    return _write(path, [str(current).replace(bodies[0], bodies[1], 1)], shell, policy)
+    return _write(path, [str(current).replace(bodies[0], bodies[1], 1)], loop)
 
 
-def _skill(name, tree: dict) -> str:
-    name, rel = str(name or ""), f"{harness.SKILL_DIR}/{name}/SKILL.md"
-    if rel not in tree:
-        names = ", ".join(skill for skill, _ in harness.skill_index(tree)) or "(none)"
+def _skill(name, root: Path) -> str:
+    name = str(name or "")
+    path = root / "skills" / name / "SKILL.md"
+    if not _SKILL_NAME.match(name) or not path.is_file():
+        names = ", ".join(sorted(p.parent.name for p in (root / "skills").glob("*/SKILL.md"))) or "(none)"
         return f"ERROR: no skill {name!r}. Available: {names}"
-    return f"# SKILL {name}\n{tree[rel]}"
+    return f"# SKILL {name}\n{path.read_text(encoding='utf-8')}"
 
 
 def _clip(text: str, limit: int) -> str:
@@ -270,13 +320,8 @@ def _clip(text: str, limit: int) -> str:
     return text[:half] + f"\n…(truncated {len(text) - limit} chars)…\n" + text[-half:]
 
 
-def _one(text: str, limit: int) -> str:
-    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
-    return line if len(line) <= limit else line[:limit] + "…"
-
-
-def _render(loop: _Loop, state: str) -> str:
-    lines = [f"# Trajectory — {len(loop.steps)} steps, ended `{state}`"]
+def _render(loop: _Loop, state: str, loaded: str) -> str:
+    lines = [f"# Trajectory — {len(loop.steps)} steps, ended `{state}`", f"Harness as run: {loaded}."]
     for n, (action, observation, seconds) in enumerate(loop.steps, 1):
         lines += [f"\n## step {n} ({seconds:.1f}s)", "### action", _clip(action.strip(), 2000),
                   "### observation", _clip(observation.strip(), 2000) or "(agent finished)"]

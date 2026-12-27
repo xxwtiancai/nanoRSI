@@ -4,6 +4,8 @@ Hero and mascot generated with the built-in image_gen tool for this project. The
 
 Visual direction: warm ivory, vermilion orange, charcoal; original terminal robot, a skill document and an iteration arrow. The hero's background was edited with image_gen to remain legible in both GitHub themes. The mascot retains its generated transparency.
 
+`search-loop.svg` is the hand-authored diagram shared by both homepages. The arrows follow one search round from trace analysis to selection.
+
 ## Prompts
 
 ### Hero

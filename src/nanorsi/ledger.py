@@ -1,5 +1,5 @@
-"""Append-only, hash-chained run ledger: every rollout, proposal, contrast,
-composition, selection and judgement is an event; nothing is ever rewritten."""
+"""Append-only, hash-chained run ledger: every reservation, trial, search-role call,
+edit verdict and round is an event; nothing is ever rewritten."""
 from __future__ import annotations
 
 import json
@@ -66,18 +66,18 @@ class Ledger:
         return sum(1 for row in self.events() if row.get("event") == event
                    and all(row.get(key) == value for key, value in match.items()))
 
-    def usage(self) -> dict:
+    def usage(self, rows: list[dict] | None = None) -> dict:
         """Counts are by *initiation* (reserved events), so concurrent charges cannot both pass a limit."""
-        totals = {"improver_calls": 0, "rollouts": 0, "input_tokens": 0, "output_tokens": 0}
-        for row in self.events():
-            use = row.get("usage") or {}
+        totals = {"search_calls": 0, "rollouts": 0, "input_tokens": 0, "output_tokens": 0}
+        for row in (self.events() if rows is None else rows):
+            use = row.get("usage") or (row.get("rollout") or {}).get("usage") or {}  # a search call's, or a trial's
             totals["input_tokens"] += int(use.get("input_tokens") or 0)
             totals["output_tokens"] += int(use.get("output_tokens") or 0)
             if row.get("event") == "reserved":
                 if row.get("kind") == "rollout":
                     totals["rollouts"] += 1
                 else:
-                    totals["improver_calls"] += 1
+                    totals["search_calls"] += 1
         return totals
 
     def frozen(self) -> bool:

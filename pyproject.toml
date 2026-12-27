@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nanorsi"
-version = "0.6.0"
-description = "A minimal, auditable recursive self-improvement loop: a frozen model, a harness, an improver that improves itself"
+version = "0.7.0"
+description = "A small RRSI search loop for improving terminal agents with a fixed model"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
@@ -36,13 +36,8 @@ nanorsi = "nanorsi.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-nanorsi = [
-  "templates/**/*.md",
-  "templates/**/*.py",
-  "templates/**/*.toml",
-  "templates/**/*.txt",
-  "templates/**/*.json",
-]
+# everything the template holds, data files included: a task without its fixtures can be neither set up nor checked
+nanorsi = ["templates/**/*"]
 
 [tool.setuptools.exclude-package-data]
 nanorsi = [

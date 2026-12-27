@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="200" viewBox="0 0 960 200" role="img" aria-labelledby="title desc">
+  <title id="title">One round of nanoRSI</title>
+  <desc id="desc">Read the trace, edit the agent, check the change and select the next agent. Repeat with the selected agent.</desc>
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#ebdfca"/>
+    </pattern>
+    <path id="arrow" d="M0 0h72m-8-7 8 7-8 7" fill="none" stroke="#db512c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </defs>
+  <rect width="960" height="200" rx="22" fill="#fff8eb"/>
+  <rect width="960" height="200" rx="22" fill="url(#dots)"/>
+  <g fill="none" stroke="#222427" stroke-linejoin="round" stroke-linecap="round" stroke-width="4">
+    <g transform="translate(132 58)">
+      <rect x="-31" y="-23" width="62" height="46" rx="9" fill="#fff"/>
+      <path d="m-18-8 10 8-10 8m17 0h13" stroke="#e44b21"/>
+    </g>
+    <g transform="translate(364 58)">
+      <rect x="-24" y="-27" width="43" height="54" rx="6" fill="#fff"/>
+      <path d="M-13-13H6m-19 11h9"/>
+      <path d="m-4 21 3-11 24-24 8 8L7 18Z" fill="#ff8155"/>
+    </g>
+    <g transform="translate(596 58)">
+      <path d="M0-28Q12-20 26-19v18Q25 17 0 30Q-25 17-26-1v-18Q-12-20 0-28Z" fill="#fff"/>
+      <path d="m-12-1 8 9L13-9" stroke="#e44b21" stroke-width="5"/>
+    </g>
+    <g transform="translate(828 58)">
+      <path d="M-18 23V-22M-18 7Q18 7 18-17"/>
+      <circle cx="-18" cy="22" r="7" fill="#fff"/><circle cx="-18" cy="-21" r="7" fill="#fff"/>
+      <circle cx="18" cy="-19" r="13" fill="#ff7544"/><path d="m13-19 4 4 7-8" stroke-width="3"/>
+    </g>
+  </g>
+  <use href="#arrow" x="212" y="58"/><use href="#arrow" x="444" y="58"/><use href="#arrow" x="676" y="58"/>
+  <g font-family="system-ui, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#202125">
+    <text x="132" y="123">Analyze</text><text x="364" y="123">Edit</text>
+    <text x="596" y="123">Check</text><text x="828" y="123">Select</text>
+  </g>
+  <path d="M828 144v5q0 16-16 16H148q-16 0-16-16v-5m-7 7 7-7 7 7" fill="none" stroke="#db512c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

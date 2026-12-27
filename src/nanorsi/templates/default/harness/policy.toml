@@ -1,4 +1,4 @@
-# Knobs of the agent loop. Editable by the improver; validated against a fixed schema.
+# Knobs of the agent loop, read by agent.py. Part of the harness: the search may change them.
 max_steps = 40
 command_timeout_s = 120
 tool_output_chars = 4000

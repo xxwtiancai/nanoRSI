@@ -52,10 +52,16 @@ jobs:
           .wheel-venv/bin/nanorsi new ./wheel-lab
           test -f ./wheel-lab/harness/systemprompt.md
           test -f ./wheel-lab/harness/policy.toml
-          test -f ./wheel-lab/harness/improver/improver.md
+          test -f ./wheel-lab/harness/agent.py
+          test -f ./wheel-lab/search/constitution.md
+          test -f ./wheel-lab/search/briefs.md
           test -f ./wheel-lab/tasks/manifest.json
           test -f ./wheel-lab/eval/evaluate.py
           echo ci-offline-key > ./ci.key
           .wheel-venv/bin/nanorsi configure --workspace ./wheel-lab --model offline-ci --base-url http://127.0.0.1:8000/v1 --api-key-file ./ci.key
           .wheel-venv/bin/nanorsi doctor --workspace ./wheel-lab
+          .wheel-venv/bin/nanorsi demo
+          .wheel-venv/bin/nanorsi verify --workspace ./nano-demo
+          test -s ./nano-demo/reports/report.md
+          grep -q 'verify_before_done = true' ./nano-demo/harness.final/policy.toml
           .wheel-venv/bin/python -c 'import importlib.metadata; assert not importlib.metadata.requires("nanorsi")'

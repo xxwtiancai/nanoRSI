@@ -12,15 +12,10 @@ GEN = REPO / "docs" / "research" / "industry-rsi" / "generate_notes.py"
 SECTIONS = {"deployment", "training", "selfeval", "autoresearch"}
 
 
-def generated_ids() -> set[str]:
-    out = subprocess.run([sys.executable, str(GEN)], cwd=REPO, capture_output=True, text=True)
-    return set()  # regenerating in a test would rewrite files; --check is the guard
-
-
 class NotesStructureTest(unittest.TestCase):
     def test_generated_set_in_sync(self):
         result = subprocess.run([sys.executable, str(GEN), "--check"], cwd=REPO,
-                                capture_output=True, text=True)
+                                capture_output=True, check=False, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_note_follows_the_depth_template(self):
@@ -31,7 +26,7 @@ class NotesStructureTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 for heading in ("## Pipeline", "## 结果", "## 证据边界", "## 对 nanoRSI 的输入", "## 来源"):
                     self.assertIn(heading, text)
-                self.assertIsNotNone(re.search(r"^> .+ · \d{4}-\d{2}", text, re.M), path.name)
+                self.assertIsNotNone(re.search(r"^> .+ · \d{4}-\d{2}", text, re.MULTILINE), path.name)
 
     def test_referenced_figures_exist(self):
         missing = []

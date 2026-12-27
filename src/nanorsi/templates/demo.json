@@ -1,0 +1,36 @@
+{
+  "tasks": ["wordcount", "csv-to-json", "env-diff", "size-report"],
+  "replies": {
+    "You are the analyst": [
+      {"action": "digest_many", "traces": [{"task_id": "wordcount"}, {"task_id": "csv-to-json"}]},
+      {"action": "report", "failure_modes": [{"name": "premature_done", "description": "The agent stops without producing a file."}], "capability_gaps": [], "success_habits": []}
+    ],
+    "You are the trace digester": [
+      {"action": "read_file"},
+      {"action": "return", "digest": {"outcome": "fail", "summary": "The first action was done. No output was written.", "harness_lever": "Check the deliverable before stopping."}}
+    ],
+    "You are the proposer": [
+      {"action": "read_file", "path": "policy.toml"},
+      {"action": "edit_file", "path": "policy.toml", "old": "verify_before_done = false", "new": "verify_before_done = true"},
+      {"action": "done", "edits": [{"id": "E1", "component": "config", "files": ["policy.toml"], "hypothesis": "One reminder before stopping gives the agent a chance to produce missing files.", "retroactive_check": "The first done would have triggered a check instead of ending the run."}]}
+    ],
+    "You are the critic": [
+      {"verdict": "accept", "reasons": ["A single bounded reminder applies to every task."]}
+    ],
+    "top3.txt": [
+      {"tool": "done"},
+      {"tool": "bash", "cmd": "mkdir -p out && tr -cs '[:alpha:]' '\\n' < notes.txt | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -k1,1nr -k2 | head -3 | awk '{print $2}' > out/top3.txt && cat out/top3.txt"},
+      {"tool": "done"}
+    ],
+    "data.json": [
+      {"tool": "done"},
+      {"tool": "bash", "cmd": "python3 - <<'PY'\nimport csv,json\nwith open('data.csv') as f:\n    rows = [dict(r, age=int(r['age'])) for r in csv.DictReader(f)]\nwith open('data.json','w') as f:\n    json.dump(rows, f, indent=2)\nPY\ncat data.json"},
+      {"tool": "done"}
+    ],
+    "report.txt": [
+      {"tool": "done"},
+      {"tool": "bash", "cmd": "find data -type f -size +1000c -exec wc -c {} \\; | sort -k1,1nr -k2 | awk '{print $2, $1}' > report.txt && cat report.txt"},
+      {"tool": "done"}
+    ]
+  }
+}

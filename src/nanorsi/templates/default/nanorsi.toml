@@ -1,10 +1,14 @@
 [experiment]
 id = "smoke-lab"
 goal = "{{GOAL}}"
-mode = "recursive"
-generations = 3
-children = 2
-seed = 0
+
+[evolve]
+rounds = 2             # T rounds of the search
+trials = 1             # k trials per task and candidate
+candidates = 2         # m candidates per round
+fail_traces = 4        # traces of failed tasks the analyst reads
+success_traces = 2     # traces of passed tasks it reads, to know what must keep working
+delta = "calibrate"    # the noise band, estimated from the baseline's own trials
 
 [model]
 model = "configure-your-model"
@@ -17,8 +21,13 @@ temperature = 0.0
 
 [runner]
 kind = "agent"
-timeout_s = 900
+timeout_s = 300
 workers = 2
+
+[budget]
+max_rollouts = 60
+max_calls = 60
+max_seconds = 0
 
 [harness]
 root = "harness"
@@ -29,7 +38,6 @@ manifest = "tasks/manifest.json"
 [eval]
 command = ["{{PYTHON}}", "eval/evaluate.py"]
 
-[budget]
-max_rollouts = 60
-max_improver_calls = 20
-max_seconds = 0
+[search]
+briefs = "search/briefs.md"
+constitution = "search/constitution.md"

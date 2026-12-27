@@ -1,12 +1,14 @@
 # Examples
 
-| Path | What it is |
-| --- | --- |
-| [`benchmarks/`](benchmarks/) | Public benchmarks attached through the runner and evaluator protocols; start with [`benchmarks/terminal_bench/`](benchmarks/terminal_bench/) |
-| [`results/`](results/) | Every published study, including those of earlier cores, kept unchanged |
-| [`v0.5/`](v0.5/) | The Harness²-shaped core, its tests and the LAB adapter, archived |
-| [`v0.4/`](v0.4/) | The first core's task packs and runners, archived |
+For a first run, install nanoRSI and run `nanorsi demo`. It uses scripted
+model replies and local checks. See the [quick start](../README.md) for setup.
 
-The core carries no benchmark code. A benchmark lives in an adapter that answers
-`NANORSI_REQUEST` with a rollout and `NANORSI_EVAL_REQUEST` with a score produced by the
-benchmark's own checks.
+| I want to… | Start here |
+| --- | --- |
+| Run a public benchmark | [Terminal-Bench 2.0 setup](benchmarks/terminal_bench/README.md) |
+| Add a benchmark | [Runner and evaluator protocols](../docs/specification.md#rollout-and-evaluator-protocols) |
+| Inspect a completed study | [v0.6 Terminal-Bench results and limitations](results/terminal-bench-v0.6/README.md) |
+| Browse older experiments | [Results by study](results/) · [v0.5 archive](v0.5/) · [v0.4 archive](v0.4/) |
+
+The archived studies used earlier versions of the search. Their scores apply to
+the code and settings recorded in each study.

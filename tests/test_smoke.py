@@ -16,7 +16,7 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "src" / "nanorsi" / "templates"
 
 def _checks(task_id: str, sandbox: Path) -> list[list]:
     proc = subprocess.run([sys.executable, str(TEMPLATE / "tasks" / task_id / "check.py"), str(sandbox)],
-                          capture_output=True, text=True)
+                          capture_output=True, check=False, text=True)
     try:
         return json.loads(proc.stdout.strip().splitlines()[-1])["checks"]
     except (ValueError, IndexError, KeyError):
@@ -36,7 +36,7 @@ class SmokeBenchmarkTests(unittest.TestCase):
                 empty = _checks(task["task_id"], sandbox)
                 self.assertTrue(empty, "the check produced no verdict")
                 self.assertTrue(any(not ok for _name, ok in empty), "an empty sandbox must not pass")
-                proc = subprocess.run(["bash", "-c", SOLUTIONS[task["task_id"]]], cwd=str(sandbox), capture_output=True, text=True)
+                proc = subprocess.run(["bash", "-c", SOLUTIONS[task["task_id"]]], cwd=str(sandbox), capture_output=True, check=False, text=True)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 solved = _checks(task["task_id"], sandbox)
                 self.assertEqual([name for name, ok in solved if not ok], [])

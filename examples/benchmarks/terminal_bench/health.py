@@ -18,8 +18,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-
 from runner import uv_seed
+
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[2] / "src"  # the nanorsi package, for the Harbor process
 EXCLUDED = {"pytorch-model-recovery"}  # 6.1 GB image; not worth a laptop's disk
@@ -46,7 +46,7 @@ def check(dataset: Path, name: str, out: Path, harbor: str, config: Path | None)
                "-o", str(run_dir / "harbor"), "--job-name", "health"]
     if config:
         command += ["-c", str(config)]
-    proc = subprocess.run(command, cwd=str(HERE), env=env, capture_output=True, text=True, timeout=4200)
+    proc = subprocess.run(command, check=False, cwd=str(HERE), env=env, capture_output=True, text=True, timeout=4200)
     (run_dir / "health.log").write_text(proc.stdout[-20000:] + "\n--stderr--\n" + proc.stderr[-20000:], encoding="utf-8")
     results = [path for path in (run_dir / "harbor").glob("*/*/result.json")]
     if not results:

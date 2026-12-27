@@ -1,3 +1,1 @@
-# Memory
-
-Lessons from earlier generations, written by the improver. Empty at the start.
+# Notes the agent carries across tasks. Empty at the start; the search may fill it.

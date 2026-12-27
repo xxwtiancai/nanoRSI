@@ -71,8 +71,12 @@ def seed(version: str, cache: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         for binary in ("uv", "uvx"):
-            member = next(item for item in tar.getmembers() if item.isfile() and item.name.endswith("/" + binary))
-            (folder / binary).write_bytes(tar.extractfile(member).read())
+            member = next((item for item in tar if item.isfile() and item.name.endswith("/" + binary)), None)
+            stream = tar.extractfile(member) if member else None
+            if stream is None:
+                raise SystemExit(f"{name} is missing the {binary} executable")
+            with stream:
+                (folder / binary).write_bytes(stream.read())
             (folder / binary).chmod(0o755)
     (folder / "env").write_text(ENV_SCRIPT, encoding="utf-8")
     return folder

@@ -13,7 +13,7 @@ def main() -> None:
     digest = Path(__file__).with_name("check.digest").read_text().strip()
     try:
         proc = subprocess.run([sys.executable, "-m", "unittest", "-q", "test_stats"], cwd=str(root),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, check=False, text=True, timeout=60)
         ok = proc.returncode == 0 and "OK" in proc.stderr
     except (OSError, subprocess.TimeoutExpired):
         ok = False

@@ -1,135 +1,205 @@
-# nanoRSI Kernel Specification (v0.6)
+# nanoRSI Kernel Specification (v0.7)
 
-nanoRSI v0.6 is a minimal recursive self-improvement loop with the model frozen: an
-agent acts through a harness, an improver edits the harness from execution evidence,
-and the improver's own instructions sit in the same harness and pass the same gate. One
-harness per generation serves a whole benchmark; a child is adopted only when it
-passes strictly more validation tasks than its parent, measured in the same session.
-Python 3.11+ and the standard library are the whole runtime. Local execution is
-trusted; this is not a sandbox.
+nanoRSI v0.7 is a minimal reimplementation of RRSI (Regularized Recursive
+Self-Improvement of Agent Harnesses, arXiv 2609.24972). The model stays frozen; a
+*search* rewrites the harness — the loop's code, its prompts, its settings, its skills —
+and regularizers keep that search from memorising the tasks it is measured on. Each round
+analyses the incumbent's own evaluation, drafts candidates, screens them before anything
+is measured, measures them on the whole evolve set, and keeps one only if it clears a
+noise-adjusted floor and a cost rule. Python 3.11+ and the standard library are the whole
+runtime.
+
+A candidate's code runs with the rights of the process. That is the price of an open edit
+space: the critic screens for what would abuse it, the dry run and the time budget bound
+what a broken candidate can cost, and nothing outside the run directory is promised to
+survive it. Local execution is trusted; this is not a sandbox.
 
 ## Reading order
 
-Fourteen files, about 1,750 lines. Each answers one question:
+The core fits in 2,500 lines across 18 modules, plus the package initializer.
 
 1. `ledger.py` — what is true: an append-only, hash-chained event log.
-2. `harness.py` — what may be edited: the components, their validation, the policy schema.
-3. `agent.py` — who acts: the built-in terminal agent and its fixed loop.
-4. `tasks.py`, `scoring.py` — how a rollout becomes a score, and which split may be read when.
-5. `improve.py` — who improves: diagnose, prescribe, self-edit.
-6. `evolve.py` — how generations connect: evidence, children, same-session validation, archive, resume.
-7. `model.py`, `runner.py`, `config.py` — the seams: any chat endpoint, any shell, one validated TOML.
-8. `report.py`, `cli.py`, `templates.py` — how a run is read and started.
+2. `session.py` — what may be spent: reservations, and the limits they are checked against.
+3. `harness.py` — what may be edited: a directory, validated, diffed, loaded.
+4. `runner.py` — who acts: one rollout of a candidate's `run(ctx)`.
+5. `evaluate.py`, `tasks.py` — how trials become a score, and which split may be read when.
+6. `history.py`, `select.py` — the regularizers: the edit budget, the history's summaries, the selection rule.
+7. `jsonloop.py`, `analyze.py`, `propose.py`, `critic.py` — who searches: the roles and their gates.
+8. `evolve.py` — how rounds connect: baseline, draft, measure, select, resume.
+9. `model.py`, `config.py` — the seams: any chat endpoint, one validated TOML.
+10. `report.py`, `cli.py`, `templates.py` — how a run is read and started.
 
 ## Module map
 
 | Module | Responsibility |
 | --- | --- |
 | `src/nanorsi/__init__.py` | Version |
-| `src/nanorsi/cli.py` | `new`, `configure`, `evolve`, `freeze`, `eval`, `report`, `verify`, `doctor` |
-| `src/nanorsi/config.py` | One validated TOML: experiment (mode recursive/iterative, generations, children, seed), model, runner, harness root, task manifest, evaluator, budget |
-| `src/nanorsi/ledger.py` | Append-only hash-chained event ledger; `verify`; usage totals; freeze state; chain field names are reserved |
-| `src/nanorsi/model.py` | Standard-library chat-completions client; the one reply grammar (JSON header line + fenced bodies); bounded retries |
-| `src/nanorsi/harness.py` | The editable surface: agent side (`systemprompt.md`, `guardrails.md`, `memory.md`, `tool_guidance.md`, `skills/<slug>/SKILL.md`, `scripts/<slug>.*`, `policy.toml`) and improver side (`improver/improver.md`, `improver/lessons.md`); validation, policy schema, rendering |
-| `src/nanorsi/tasks.py` | Task manifest with the fixed train / val / test split |
-| `src/nanorsi/agent.py` | The built-in terminal agent: one JSON action per turn, context condensation, policy nudges; runs on any object with `exec(command, timeout_s)` |
-| `src/nanorsi/runner.py` | Rollout protocol: built-in agent in a local directory, or external `command` runner (request.json → result.json) |
-| `src/nanorsi/improve.py` | The improver: diagnose failure families, prescribe a child per family, rewrite its own instructions |
-| `src/nanorsi/evolve.py` | The generation loop with budgets, same-session validation, archive and resume |
-| `src/nanorsi/scoring.py` | Objective scores through the workspace evaluator; the test split is scored once after freeze; ungraded is never zero |
-| `src/nanorsi/report.py` | Derived views over the ledger (generations, accepted edits, test result with noise band, budget) |
-| `src/nanorsi/templates.py` | The starter: seed harness, improver instructions, an eight-task smoke benchmark with fixed splits and programmatic checks |
+| `src/nanorsi/cli.py` | `demo`, `run`, `new`, `configure`, `evolve`, `freeze`, `eval`, `report`, `verify`, `doctor`; pins the seed and the splits in the ledger |
+| `src/nanorsi/config.py` | One validated TOML: experiment, `[evolve]` (the search's hyperparameters), model, runner, budget, harness root, task manifest, evaluator, the search's briefs and constitution |
+| `src/nanorsi/ledger.py` | Append-only hash-chained event ledger; `verify`; usage totals by initiation; freeze state; chain field names are reserved |
+| `src/nanorsi/session.py` | One workspace's ledger, model and budget: a rollout or a search-role invocation is reserved before it starts and recorded however it ends |
+| `src/nanorsi/model.py` | Standard-library chat-completions client with bounded retries and a deadline; the run-ending errors (`ModelError`, `SearchFailed`, `BudgetExhausted`) |
+| `src/nanorsi/harness.py` | The editable harness as `{relative path: text}`: read, write, digest, validate (an entry that compiles, editable kinds, a size a context can hold), diff, load `agent.py` |
+| `src/nanorsi/runner.py` | One rollout: `Context` (`instruction`, `harness_dir`, `time_budget_s`, `model`, `shell`, `note`, `script_dir`) and `run(ctx)`; endpoint failure, crash and timeout told apart; the dry run; the external `command` runner |
+| `src/nanorsi/tasks.py` | Task manifest with the fixed train / val / test split and an optional holdout |
+| `src/nanorsi/evaluate.py` | `Evaluate(H, D, k)`: k trials per task, S and C over graded trials, missing trials retried then left out, an evaluation invalid past `max_missing_frac`; val, test and holdout scored once after a freeze |
+| `src/nanorsi/history.py` | The component vocabulary K and its structural subset; tags validated against the diff; the annealed edit budget; tried set, yield, prune set, stall flag, exploration text, the compact view the proposer reads |
+| `src/nanorsi/select.py` | Algorithm 2 as pure functions: the cost rule, the floor, admissibility, the argmax, the calibration of the noise band |
+| `src/nanorsi/jsonloop.py` | The JSON-action loop every search role runs on; lenient object extraction; reading windows; a tool may end the loop |
+| `src/nanorsi/analyze.py` | `Analyze(H, D)`: traces rendered from the incumbent's own trials, read-only digesters through three lenses, the analyst's report of failure modes, capability gaps and success habits |
+| `src/nanorsi/propose.py` | The proposer: a coding agent jailed to a copy of the incumbent, ending with `done` and every edit tagged; an over-budget bundle, an invalid tree or an unmet reserved slot is bounced back |
+| `src/nanorsi/critic.py` | The critic: a model-free precheck (credential, verifier or run state, evolve-set task name) and a review of the diff; verdicts filed beside the proposal |
+| `src/nanorsi/evolve.py` | The run: baseline and noise band, rounds of analyse → draft → measure → select, edit and round events, resume, freeze |
+| `src/nanorsi/report.py` | A derived view over the ledger: standing, rounds, edits, evaluations, what was spent |
+| `src/nanorsi/templates.py` | The starter: a seed harness directory, the proposer's constitution, the role briefs, an eight-task smoke benchmark with fixed splits and programmatic checks |
 
 Budgets enforced by tests: core ≤ 2,500 lines, module ≤ 300 lines, function ≤ 50 lines,
-no runtime third-party imports.
+no runtime third-party imports — in the core or in the seed harness.
 
 ## Lifecycle
 
+`python demo.py` from the repository and `nanorsi demo` after installation run the same offline
+tutorial in a new directory. The bundled script supplies model replies for one round on
+two training tasks and one test task. The real agent executes the tools, the real task checks
+grade the files and the usual selector makes the decision. The sample changes
+`verify_before_done` in `policy.toml`. Its scores illustrate that setting only.
+
+`nanorsi run --workspace ./lab --model MODEL --base-url URL --api-key-file FILE` creates a
+new starter workspace. For an existing configured workspace use `nanorsi run --workspace ./lab`.
+The command runs through test scoring, report generation and verification. The individual
+commands below let you inspect or pause between stages.
+
 ```text
-new → configure → evolve (per generation: evidence on train → diagnosis → children
-                          → parent and children scored on val in the same session
-                          → adopt a strictly better child, else stall)
-    → freeze (the standing harness is pinned as `final`)
-    → eval (seed and final scored on the test split, once)
+new → configure → evolve (baseline once, then per round: analyse the incumbent's evaluation
+                          → draft m candidates (propose → critic → dry run)
+                          → measure each survivor on the whole evolve set, k trials a task
+                          → select: the incumbent or one candidate, never one below the floor)
+    → freeze (the standing harness is pinned with its digest)
+    → eval (archived harnesses scored on val, test or holdout, once each)
     → report / verify / doctor
 ```
 
-`evolve` resumes: a generation with a `generation` event is never redone, scored rows
-under a label are reused, and an interrupted generation restarts under a new attempt
-prefix so a re-prescribed child never inherits scored rows. `configure` is refused
-once the ledger has started. `eval --split test` is refused before `freeze` and refused
-a second time for the same label.
+`evolve` resumes: a round with a `round` event is never redone, a graded trial under the
+same job is reused, and a candidate's job carries its tree's digest, so a re-drafted
+candidate is measured under a new name and never inherits another tree's trials.
+The first event records the seed digest, split membership and a digest of the manifest and
+settings. Budgets, worker count and the location of the key file can change on resume.
+Use a new workspace for older runs without these digests. Each retry uses a fresh directory.
+Trials of one candidate share the worker pool. Candidates are measured in sequence.
+Passing `--workspace` to a single process at a time keeps one writer per ledger.
+A missing frozen export can be restored by `run`. A changed export is left for the user
+to move aside. JSON score caches are derived from the ledger.
+`configure` is refused once the ledger has started. `eval` on `val`, `test` or `holdout` is
+refused before `freeze` and refused once an evaluation of that job and split is complete.
 
-## Harness surface
+## The harness
 
-A harness is a dict `{relative path: text}`. Agent side: the four always-on files (at
-least one non-empty, 24,000 characters in total), `skills/<slug>/SKILL.md` (first line a
-description, loaded on demand), `scripts/<slug>.py|sh`, and `policy.toml` — the agent
-loop's knobs `max_steps`, `command_timeout_s`, `tool_output_chars`, `recent_steps`,
-`verify_before_done`, `loop_limit`, `reminder_every`, `reminder_text`, each validated
-against a fixed range. Improver side: `improver/improver.md` (how to diagnose and
-prescribe) and `improver/lessons.md` (what validation has shown); they may be absent but
-not empty, and in `recursive` mode the seed must carry `improver/improver.md`.
+A harness is a directory of text files — `.py`, `.md`, `.toml`, `.txt`, `.sh`, `.json` —
+read as `{relative path: text}`. `agent.py` is the entry: the one Python file that is
+imported, and it must define `run(ctx)`. Everything else is whatever the loop reads:
+prompts, settings, skills, scripts. There is no fixed agent loop in the core; the seed
+loop ships in the template and is the first thing the search may rewrite.
 
-The agent loop is fixed code. Every change the improver makes to the agent is a
-readable diff of text or policy; nothing the model writes is executed by the loop
-itself.
+`ctx` is the loop's whole contract with the package:
 
-## Agent
+| Field | What it is |
+| --- | --- |
+| `instruction` | the task as the manifest states it |
+| `harness_dir` | a fresh copy of the harness tree, written into the run directory — read where the loop runs |
+| `script_dir` | where the harness's scripts run when that is not where its files are read (a container); empty: the same |
+| `time_budget_s` | the loop's to plan with; after it (plus a short grace) neither the model nor the shell answers |
+| `model.call(messages)` | `(text, usage)`; raises when the endpoint fails or the time is spent |
+| `shell.exec(command, timeout_s)` | `(returncode, output)` |
+| `note(text)` | one line into the trial's trace |
 
-Each turn the model answers with one JSON action line — `bash`, `read`, `write`, `edit`,
-`load_skill`, `done` — and fenced bodies for file content. Observations are truncated
-in the middle to `tool_output_chars`. When more than `2 × recent_steps` turns exist,
-older turns collapse to one line each so the prefix stays stable between
-condensations. `verify_before_done` injects one verification reminder before the first
-`done` is accepted; `loop_limit` flags repeated identical actions; `reminder_every`
-re-injects `reminder_text`. The rollout ends on `done`, `max_steps`, the time budget or
-a model failure, and each ending is recorded as such.
+`run(ctx)` returns an object with `steps`, `finished`, `trajectory`, `usage`, `error`
+and `seconds`. Task setup, transport and model failures leave a trial ungraded.
+A crash in the harness itself counts as zero. After a timeout the checker grades
+the work on disk. A candidate reporting a model failure without an actual endpoint
+failure is treated as a crash.
 
-What a model does when it slips is read rather than wasted (`parse_action`): the JSON
-object is taken from wherever the reply put it, real newlines inside a string are kept,
-a shell command whose inner quotes were not escaped is read as typed, `write` may carry
-its content in a `content` field, and the tool-call syntax some models fall back on
-(`<tool_call>bash(bash): …</arg_value>`) is understood. A reply that still cannot be
-read is recorded in the trajectory but never shown to the model again — it sees only
-what was wrong — so one lapse does not teach the next. In the first Terminal-Bench
-study, with a strict parser, a third of all replies were rejected.
+## A round
 
-## Rollout and evaluator protocols
+1. **Analyse.** The worst trial of the `fail_traces` lowest-scoring tasks and the best of
+   the `success_traces` highest are rendered — the task, every step, the verifier's
+   output. A digester reads each through one lens (`failure`, `capability_gap`,
+   `success`) with read-only tools and returns a digest with verbatim quotes; the analyst
+   dispatches the digesters and reports named failure modes, capability gaps and success
+   habits.
+2. **Direct.** The edit budget `b_t = ceil(b_min + (b_max − b_min) · (1 + cos(π t / T)) / 2)`
+   shrinks toward the configured lower bound. The run is stalled when
+   `S_t − S_{t−w} ≤ δ`; then `explore_slots` candidates are reserved for a component the
+   run has never measured an edit on. Components whose best measured gain in the last
+   `prune_window` rounds is not positive are listed with the machinery they left in the
+   incumbent.
+3. **Draft.** Each candidate gets a copy of the incumbent. The proposer reads the
+   constitution, the edit history, the report and the digests, works through
+   `list_files`, `read_file`, `edit_file`, `write_file`, `list_traces`, `read_trace` and
+   `grep_traces`, and ends with `done`, tagging every edit with its component, the failure
+   mode it targets, the tasks it should flip and a retroactive check. A tag is kept only
+   when the diff carries a sign of that component. The critic then refuses credentials,
+   references to the verifier or the run's state, the name of an evolve-set task, and — by
+   review — task knowledge, a disabled safety mechanism, bundled edits or unbounded work;
+   a refused proposal is handed back `repair_rounds` times. A dry run in a subprocess
+   under a hard timeout checks that the candidate imports, starts and ends.
+4. **Measure.** Every surviving candidate is evaluated on the whole evolve set — the train
+   split — with `k` trials a task.
+5. **Select.** With `ΔS = S' − S_t` and `ΔC = (C' − C_t) / C_t`, a candidate is
+   admissible when `S' ≥ S* − δ` and
 
-`runner.kind = "agent"` runs the built-in agent in `<run_dir>/sandbox` after the task's
-`setup` command (run in the workspace with `NANORSI_SANDBOX` set). `runner.kind =
-"command"` runs a workspace command with `NANORSI_REQUEST` (json: task, harness_dir,
-output_dir, label) and reads `NANORSI_RESULT` (`ok`, `finished`, `trajectory`, `usage`,
-`error`, `steps`, `seconds`); this is how a benchmark sandbox such as Terminal-Bench is
-attached without the core knowing it. The evaluator is `NANORSI_EVAL_REQUEST` (json:
-task, label, split, run_dir, sandbox_dir, harness_dir) → `NANORSI_EVAL_RESULT
-{n_passed, n_criteria, all_pass}`, or a `score.json` the runner left behind. A missing
-or malformed result is ungraded, never zero — and so is a rollout the model endpoint failed to
-complete: an outage of the endpoint is not a score for the harness that was running.
+   ```text
+   ΔC ≤ beta0 + beta1 · ΔS                       when ΔS > δ
+   w_s · ΔS − w_c · ΔC + w_n · ν > 0             otherwise
+   ```
 
-## The loop
+   where `S*` is the best incumbent score the run has ever had and `ν` counts the
+   structural components (client tool, skill, memory, subagent) the candidate touches that
+   the incumbent has never had an accepted edit on. The admissible candidate with the
+   highest `S'` wins; when none is admissible the incumbent stays.
 
-`evolve` evaluates the standing harness on `val` once as the baseline, then for each
-generation: run the parent on `train` (evidence, together with the parent's own earlier
-`val` rollouts, already in the ledger); one improver call groups the failures into
-families (an empty list is accepted only when nothing failed); in `recursive` mode, once a generation has finished, one call rewrites
-`improver/*` from the generation record; one prescription per family (at most
-`children`), each editing one or two agent-side files and stating a falsifiable
-hypothesis; every valid child and the parent are then scored on `val` in the same
-session (the parent only if some child is valid). Each improver call is filed as a
-transcript under `.nanorsi/improver/` and the ledger event names it. A child is adopted when its passed reward exceeds the parent's over the tasks
-graded for both. Ties and losses stall; the parent stands. A prescription is checked in
-full before it counts — the files it may edit, the edit itself, that it changes
-something and names no task identifier — and one that fails is sent back to the model
-once with what was wrong; if it fails again it is recorded as invalid and never
-evaluated. A generation's self-edit survives only inside an adopted child.
+Every edit of every candidate becomes a ledger event with its measurement and its verdict
+(`ACCEPTED`, `LOST`, `REJECTED`, or the gate that stopped it); unmeasured candidates do
+not enter the tried set or the yield.
 
 ## Scores and honesty
 
-Scores come from the benchmark's own checks, never from a model's opinion. Train and
-val may be scored freely; validation scores drive selection and are the only scores the
-improver ever sees. The test split is scored once per label after `freeze` and is
-never read by the loop. The seed harness and the split membership are pinned in the
-ledger's first event and may not change afterwards. Every rollout, score, improver
-call, generation and freeze is a hash-chained event; reports are derived views.
+`S` is the mean reward over graded trials; `C` the mean policy tokens of one. A trial
+without a verdict is *missing*: it is run again once and then left out of both sums, and
+an evaluation with more than `max_missing_frac` of its trials missing never reaches the
+selection. If too many trials are missing after a freeze, the command fails without
+finalizing that score. Retrying it reuses all graded trials. When either side lacks
+complete positive token counts, the cost change is neutral so missing usage cannot
+win a tie. The noise band `δ` is the configured value or `z · √2 · sd`, with a task's
+trial variance estimated without bias from its own rewards and never read as zero.
+
+Scores come from the benchmark's own checks, never from a model's opinion. The evolve set
+may be measured freely; the `val` and `test` splits — and a `holdout` split, where the
+workspace has one — are scored once per harness after `freeze` and are never read by the
+search. The seed harness and the split membership are
+pinned in the ledger's first event and may not change afterwards. Every reservation,
+trial, search call, edit verdict, round and freeze is a hash-chained event; reports are
+derived views.
+
+## Rollout and evaluator protocols
+
+`runner.kind = "agent"` loads the candidate's `agent.py` and runs it against
+`LocalShell` in `<run_dir>/sandbox`, after the task's `setup` command (run in the
+workspace with `NANORSI_SANDBOX` set). `runner.kind = "command"` runs a workspace command
+with `NANORSI_REQUEST` (json: task, harness_dir, output_dir, label) and reads
+`NANORSI_RESULT` (`ok`, `finished`, `trajectory`, `usage`, `error`, `steps`, `seconds`);
+this is how a benchmark sandbox such as Terminal-Bench is attached without the core
+knowing it, and such a runner may fuse the verification into a `score.json` in the run
+directory. Otherwise the evaluator is called with `NANORSI_EVAL_REQUEST` (json: task,
+label, split, run_dir, sandbox_dir, harness_dir) and answers `NANORSI_EVAL_RESULT
+{n_passed, n_criteria, all_pass}`.
+
+## Where this differs from RRSI
+
+- A missing trial is left out of the score rather than counted as zero: on one laptop a
+  verifier that could not be installed says nothing about the harness that ran.
+- The noise band is estimated from the trials' own spread rather than bootstrapped: with
+  two trials a task, a bootstrap reads a saturated task as variance-free.
+- The dry run replaces the liveness check on a few real tasks; no evaluation is spent on it.
+- A harness is one directory and `agent.py` its one imported Python file; RRSI edits a
+  Python package in a git worktree per candidate.
+- No attribution scoreboard is fed back to the proposer, and there are no domain guards.

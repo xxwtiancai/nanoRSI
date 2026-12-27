@@ -15,7 +15,7 @@ def main() -> int:
     check = Path("tasks") / request["task"]["task_id"] / "check.py"
     result = Path(os.environ["NANORSI_EVAL_RESULT"])
     try:
-        proc = subprocess.run([sys.executable, str(check), request["sandbox_dir"]], capture_output=True,
+        proc = subprocess.run([sys.executable, str(check), request["sandbox_dir"]], capture_output=True, check=False,
                               text=True, timeout=120)
         checks = json.loads(proc.stdout.strip().splitlines()[-1])["checks"] if proc.stdout.strip() else []
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError, KeyError):

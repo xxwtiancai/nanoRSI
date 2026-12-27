@@ -73,34 +73,60 @@ class TerminalBenchRunnerTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, {"NANORSI_REQUEST": str(request)}), mock.patch.object(runner, "_harbor", harbor):
                 self.assertEqual(runner.main(), 0)
-            score, marker = run_dir / "score.json", run_dir / "infra-failure.txt"
-            return (json.loads(score.read_text()) if score.is_file() else None), calls, (marker.read_text() if marker.is_file() else None)
+            score, marker, tests = run_dir / "score.json", run_dir / "infra-failure.txt", run_dir / "verifier.txt"
+            return ((json.loads(score.read_text()) if score.is_file() else None), calls,
+                    (marker.read_text() if marker.is_file() else None), tests.read_text() if tests.is_file() else None)
 
     def test_a_graded_trial_is_never_repeated(self):
         for reward in (1.0, 0.0):
             with self.subTest(reward=reward):
-                score, calls, marker = self._run([(reward, "tests ran")])
+                score, calls, marker, _tests = self._run([(reward, "tests ran")])
                 self.assertEqual((calls, score["reward"], marker), (["harbor"], reward, None))
 
     def test_an_ungraded_trial_gets_one_fresh_trial(self):
-        score, calls, marker = self._run([(None, DOWNLOAD_FAILED), (0.0, "tests ran")])
+        score, calls, marker, _tests = self._run([(None, DOWNLOAD_FAILED), (0.0, "tests ran")])
         self.assertEqual((calls, score["n_passed"], marker), (["harbor", "harbor-2"], 0, None))  # a graded zero stands
 
     def test_two_infra_flakes_leave_the_rollout_ungraded(self):
-        score, calls, marker = self._run([(None, DOWNLOAD_FAILED), (None, "uvx: command not found")])
+        score, calls, marker, _tests = self._run([(None, DOWNLOAD_FAILED), (None, "uvx: command not found")])
         self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, "uvx: command not found"))
 
     def test_a_pass_is_graded_whatever_else_the_logs_say(self):
         """The reference line met a verifier whose tests all passed beside a package-manager lock it never needed."""
-        score, calls, marker = self._run([(1.0, "E: Could not get lock /var/lib/dpkg/lock-frontend\n6 passed")])
+        score, calls, marker, tests = self._run([(1.0, "E: Could not get lock /var/lib/dpkg/lock-frontend\n6 passed")])
         self.assertEqual((calls, score["n_passed"], marker), (["harbor"], 1, None))
+        self.assertEqual(tests, "E: Could not get lock /var/lib/dpkg/lock-frontend\n6 passed")  # kept for the analyst
+
+    PREAMBLE = "Get:1 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]\nE: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  502  Bad Gateway\n"
+    TESTS = "============================= test session starts ==============================\n"
+
+    def test_a_tests_phase_package_fetch_failure_is_not_a_zero(self):
+        """git-multibranch, first v0.7 pilot: the test installs `expect` under `set -e`, the mirror answered 502, the
+        script stopped before its first check and the trial was graded zero against the harness."""
+        inside = self.TESTS + "E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?\nFAILED ../tests/test_outputs.py::t - AssertionError"
+        score, calls, marker, _tests = self._run([(0.0, self.PREAMBLE + inside), (0.0, self.TESTS + "1 failed")])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor", "harbor-2"], 0, None))  # the fresh trial's zero stands
+        score, calls, marker, tests = self._run([(0.0, inside), (0.0, inside)])
+        self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, "E: Unable to fetch some archives"))
+        self.assertIn("Unable to fetch", tests)  # kept for the analyst, like every other word the verifier said
+        score, calls, marker, _tests = self._run([(1.0, inside)])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor"], 1, None))  # a pass is a pass
+
+    def test_a_preamble_fetch_failure_does_not_void_a_graded_zero(self):
+        """The test script's own preamble fetches `curl` to install uv; the uv is seeded, so a 502 there costs nothing,
+        and three of the four apt errors in that pilot's baseline were exactly this, in front of genuine failures."""
+        genuine = self.TESTS + "PASSED ../tests/test_outputs.py::test_a\nFAILED ../tests/test_outputs.py::test_b\n1 failed, 5 passed in 13.30s"
+        score, calls, marker, _tests = self._run([(0.0, self.PREAMBLE + genuine)])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor"], 0, None))
+        score, calls, marker, _tests = self._run([(0.0, "no pytest header here\n" + "E: Unable to fetch some archives\n")])
+        self.assertEqual((calls, score["n_passed"], marker), (["harbor"], 0, None))  # not a layout this reads: graded as it stands
 
     def test_a_trial_frozen_by_a_sleeping_host_is_not_a_score(self):
         """Harbor still runs the verifier on the container the agent left; a zero from a frozen trial is not a measurement."""
         slept = {"finished": False, "error": f"{runner.HOST_SLEPT} (412 s)"}
-        score, calls, marker = self._run([(0.0, "tests ran", slept), (1.0, "tests ran")])
+        score, calls, marker, _tests = self._run([(0.0, "tests ran", slept), (1.0, "tests ran")])
         self.assertEqual((calls, score["n_passed"], marker), (["harbor", "harbor-2"], 1, None))
-        score, calls, marker = self._run([(0.0, "tests ran", slept), (0.0, "tests ran", slept)])
+        score, calls, marker, _tests = self._run([(0.0, "tests ran", slept), (0.0, "tests ran", slept)])
         self.assertEqual((calls, score, marker), (["harbor", "harbor-2"], None, runner.HOST_SLEPT))
 
 

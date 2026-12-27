@@ -1,38 +1,45 @@
-"""The one starter template: a seed harness for the built-in terminal agent, its
-improver instructions, and a small local benchmark with fixed splits and programmatic
-checks — so the whole loop runs end to end with nothing but a model endpoint."""
+"""Create a starter workspace and supply the offline tutorial's scripted replies."""
 from __future__ import annotations
 
 import json
 import shutil
 import sys
-from importlib.resources import files
 from pathlib import Path
+
+TEMPLATES = Path(__file__).with_name("templates")
 
 
 class TemplateError(ValueError):
     pass
 
 
-def _copy(source, destination: Path) -> None:
-    if source.is_dir():
-        if source.name == "__pycache__":
-            return
-        destination.mkdir(parents=True, exist_ok=True)
-        for child in source.iterdir():
-            _copy(child, destination / child.name)
-    elif source.is_file() and not source.name.endswith((".pyc", ".pyo")):
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-
-
 def render(destination: Path, *, goal: str) -> list[str]:
     destination = Path(destination)
     if destination.exists():
-        raise TemplateError(f"destination already exists: {destination}")
-    _copy(files("nanorsi").joinpath("templates", "default"), destination)
+        raise TemplateError(f"destination already exists: {destination}. Choose a new directory.")
+    shutil.copytree(TEMPLATES / "default", destination,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     config_path = destination / "nanorsi.toml"
     text = config_path.read_text(encoding="utf-8").replace('"{{GOAL}}"', json.dumps(goal, ensure_ascii=False))
     text = text.replace('"{{PYTHON}}"', json.dumps(sys.executable))
     config_path.write_text(text, encoding="utf-8")
     return sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*") if p.is_file())
+
+def demo(root: Path):
+    """Replay the same responses on each trial. The agent decides when to stop."""
+    render(root, goal="Check the deliverable before finishing")
+    script = json.loads((TEMPLATES / "demo.json").read_text(encoding="utf-8"))
+    path = root / "tasks/manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["tasks"] = [task for task in manifest["tasks"] if task["task_id"] in script["tasks"]]
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    def replay(payload):
+        messages = payload["messages"]
+        turn = sum(msg["role"] == "assistant" for msg in messages)
+        for cue, replies in script["replies"].items():
+            if turn < len(replies) and any(cue in msg["content"] for msg in messages[:2]):
+                return {"choices": [{"message": {"content": json.dumps(replies[turn])}}]}
+        raise TemplateError("No scripted reply for this turn. Check the demo template.")
+
+    return replay

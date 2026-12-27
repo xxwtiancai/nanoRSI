@@ -1,10 +1,12 @@
 """nanoRSI agents for Harbor, the harness that runs Terminal-Bench.
 
-`NanoAgent` runs nanoRSI's own terminal agent inside a Harbor trial: the loop lives in
-this process and drives the task container through `environment.exec`. Everything it
-reads — instructions, policy, skills, scripts — comes from the harness directory that
-nanoRSI's runner points at with NANORSI_HARNESS_DIR, so a trial is exactly one rollout
-under one harness.
+`NanoAgent` runs one nanoRSI harness inside a Harbor trial: the harness's own `agent.py`
+— a candidate's code, written by the search — is loaded from the directory nanoRSI's
+runner points at with NANORSI_HARNESS_DIR and its `run(ctx)` is called from this process,
+driving the task container through `environment.exec`. Everything the loop reads — its
+prompts, settings, skills, scripts — is uploaded beside it, so a trial is exactly one
+rollout under one harness. A candidate's code therefore runs on the host with the rights
+of this process, as it does under the local runner.
 
 Terminal-Bench test scripts bootstrap `uv` from astral.sh and GitHub every time they
 run. On a network where that download is intermittently reset, a verifier flake voids
@@ -18,18 +20,19 @@ import functools
 import json
 import os
 import time
+import traceback
 from pathlib import Path
 
 from harbor.agents.base import BaseAgent
 from harbor.agents.terminus_2.terminus_2 import Terminus2
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
-
-from nanorsi import __version__, agent, harness
-
 from runner import UPLOAD_TIMED_OUT, Awake, HostSlept, bounded
-from nanorsi.config import load_config
+
+from nanorsi import __version__, harness
+from nanorsi.config import load as load_config
 from nanorsi.model import Model
+from nanorsi.runner import CRASHED, AgentResult, launch
 
 HARNESS_DIR = "/agent/harness"
 RESULT_FILE = "nano-result.json"
@@ -100,14 +103,14 @@ class TracedModel:
     """The model as the agent loop sees it. No call may outlast what is left of the agent's time budget or
     take more than `CALL_CAP_S`; each leaves two lines in the trace, so a rollout that stops shows where."""
 
-    def __init__(self, model: Model, trace: Path, deadline: float):
-        self.model, self.trace, self.deadline = model, trace, deadline
+    def __init__(self, model: Model, trace: Path):
+        self.model, self.trace = model, trace
 
     def call(self, messages: list[dict], **options) -> tuple[str, dict]:
         _note(self.trace, f"model call: {len(messages)} messages")
         tick = time.monotonic()
         try:
-            text, usage = self.model.call(messages, deadline=self.deadline, timeout_s=CALL_CAP_S, **options)
+            text, usage = self.model.call(messages, timeout_s=CALL_CAP_S, **options)  # the deadline arrives with the call
         except Exception as error:
             _note(self.trace, f"model call failed after {time.monotonic() - tick:.0f} s: {error}")
             raise
@@ -158,6 +161,21 @@ class HarborShell:
             raise HostSlept(slept)
 
 
+def _drive(source: str, instruction: str, budget: float, model, shell: HarborShell, notes, tick: float,
+           logs_dir: Path) -> tuple[AgentResult | None, str]:
+    """Load the candidate's entry from its directory and run it under the runner's guarantees. What its code
+    raises is its own fault — recorded and worth zero — and only the endpoint's giving up leaves a trial ungraded."""
+    try:
+        entry = harness.load(Path(source), "harbor")
+    except harness.HarnessError as error:
+        return None, f"{CRASHED}: {error}"
+    try:
+        return launch(entry, instruction, source, budget, model, shell, notes, tick, script_dir=HARNESS_DIR)
+    except Exception as failure:  # noqa: BLE001 - report arbitrary candidate exceptions as failed trials.
+        (logs_dir / "crash.log").write_text(traceback.format_exc(), encoding="utf-8")
+        return None, f"{CRASHED}: {type(failure).__name__}: {failure}"[:400]
+
+
 class InstalledNothing(BaseAgent):
     """Harbor requires `setup` and `version` of every agent; these install nothing in the container."""
 
@@ -169,7 +187,7 @@ class InstalledNothing(BaseAgent):
 
 
 class NanoAgent(InstalledNothing):
-    """nanoRSI's terminal agent: one trial is one rollout under the requested harness."""
+    """A nanoRSI harness: one trial is one rollout of the candidate's own `run(ctx)`."""
 
     @staticmethod
     def name() -> str:
@@ -177,12 +195,11 @@ class NanoAgent(InstalledNothing):
 
     def __init__(self, logs_dir: Path, **kwargs):
         super().__init__(logs_dir, **kwargs)
-        self._config = load_config(Path(os.environ["NANORSI_WORKSPACE"]) / "nanorsi.toml")
+        self._config = load_config(Path(os.environ["NANORSI_WORKSPACE"]))  # the workspace directory, as the core reads it
         self.model = Model(self._config.model)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         source = os.environ["NANORSI_HARNESS_DIR"]
-        tree = harness.read_tree(source)
         try:
             await asyncio.wait_for(environment.upload_dir(source_dir=source, target_dir=HARNESS_DIR), timeout=180)
         except TimeoutError:  # the harness never reached the container: nothing of the agent ran
@@ -193,20 +210,22 @@ class NanoAgent(InstalledNothing):
         trace = self.logs_dir / TRACE_FILE
         _note(trace, f"rollout starts; agent budget {budget:.0f} s")
         shell = HarborShell(environment, loop, trace, tick + budget)
-        model = TracedModel(self.model, trace, tick + budget + 5)  # just past the budget: the loop then counts the cut as time spent
-        work = functools.partial(agent.run_agent, model, instruction, tree, shell, harness_dir=HARNESS_DIR,
-                                 policy=harness.policy(tree), time_budget_s=budget)
+        model = TracedModel(self.model, trace)
+        work = functools.partial(_drive, source, instruction, budget, model, shell, lambda line: _note(trace, line), tick,
+                                 self.logs_dir)
         try:
-            result = await loop.run_in_executor(None, work)
+            result, error = await loop.run_in_executor(None, work)
         except BaseException:
             note_the_host(shell.awake, self.logs_dir)  # Harbor's own limit may end the run first: it counts a sleep as time spent
             raise
-        (self.logs_dir / "trajectory.md").write_text(result.trajectory, encoding="utf-8")
-        _write(self.logs_dir, {"finished": result.finished, "steps": result.steps, "seconds": round(result.seconds, 1),
-                               "usage": result.usage, "error": result.error})
-        context.n_input_tokens = result.usage.get("input_tokens")
-        context.n_output_tokens = result.usage.get("output_tokens")
-        context.metadata = {"steps": result.steps, "calls": result.usage.get("calls")}
+        (self.logs_dir / "trajectory.md").write_text(str(getattr(result, "trajectory", "") or ""), encoding="utf-8")
+        usage = dict(getattr(result, "usage", None) or {})
+        steps = int(getattr(result, "steps", 0))
+        _write(self.logs_dir, {"finished": bool(getattr(result, "finished", False)), "steps": steps,
+                               "seconds": round(time.time() - started, 1), "usage": usage, "error": error})
+        context.n_input_tokens = usage.get("input_tokens")
+        context.n_output_tokens = usage.get("output_tokens")
+        context.metadata = {"steps": steps, "calls": usage.get("calls")}
         note_the_host(shell.awake, self.logs_dir)  # a sleep during the last model call leaves the loop no command to notice it by
         await prepare_verifier(environment, budget + 30 - (time.time() - started) - 5)  # Harbor's limit is the budget plus 30 s
 
@@ -246,5 +265,5 @@ class PreparedTerminus2(Terminus2):
             note_the_host(awake, self.logs_dir)
             try:
                 await prepare_verifier(environment)  # the verifier runs after the agent however the agent ended
-            except Exception as error:  # what happened to the agent must reach Harbor, whatever the preparation did
+            except Exception as error:  # noqa: BLE001 - preserve the agent's original outcome through verifier preparation.
                 (self.logs_dir / "verifier-preparation.txt").write_text(f"{type(error).__name__}: {error}\n", encoding="utf-8")

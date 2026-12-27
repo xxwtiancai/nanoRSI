@@ -1,141 +1,155 @@
-"""Workspace configuration: one TOML file, validated once, frozen by the ledger."""
+"""Load and validate a workspace. The search parameters follow the RRSI coding instance."""
 from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+POSITIVE = ("rounds", "trials", "candidates", "edits_min", "edits_max", "prune_window", "fail_traces",
+            "success_traces", "proposer_turns", "analyst_turns")
+NON_NEGATIVE = ("stall_window", "explore_slots", "repair_rounds")
+NUMBERS = ("delta", "delta_z", "beta0", "beta1", "w_s", "w_c", "w_n", "max_missing_frac")
+CALIBRATE = "calibrate"  # [evolve] delta = "calibrate": estimate the noise band from the baseline's own trials
 
 class ConfigError(ValueError):
     pass
 
+@dataclass
+class EvolveConfig:
+    rounds: int = 20                    # T
+    trials: int = 2                     # k trials per task and candidate
+    candidates: int = 2                 # m proposals per round
+    edits_min: int = 1                  # b_min, b_max: the annealed budget of edits one candidate may bundle
+    edits_max: int = 4
+    stall_window: int = 3               # w: rounds without gain past the noise band that make a stall
+    explore_slots: int = 1              # m_draft: candidates reserved for never-tried components when stalled
+    delta: float | None = 0.017         # the noise band; None = estimate it from the baseline's own trials
+    delta_z: float = 2.0                # z of delta = z * sd_null
+    beta0: float = 0.1                  # cost rule: added tokens must be paid for by measured gain
+    beta1: float = 44.5
+    w_s: float = 0.0                    # the rule inside the noise band
+    w_c: float = 15.0
+    w_n: float = 0.5
+    prune_window: int = 4               # n_prune
+    repair_rounds: int = 2              # critic rejections a candidate may be repaired from
+    fail_traces: int = 30               # n_fail_traces
+    success_traces: int = 6             # n_success_traces
+    max_missing_frac: float = 0.2       # more trials without a verdict than this invalidates an evaluation
+    proposer_turns: int = 40
+    analyst_turns: int = 30
 
-@dataclass(frozen=True)
+@dataclass
 class ModelConfig:
-    model: str = "configure-your-model"
+    model: str = ""
     base_url: str = ""
     api_key_file: str = ""
-    max_tokens: int = 8192
-    timeout_s: float = 600.0
+    temperature: float = 0.0
     thinking: str = "disabled"
-    temperature: float = 0.0  # rollouts must be comparable across harnesses; raise it to sample
+    max_tokens: int = 4096
+    timeout_s: int = 300
 
-
-@dataclass(frozen=True)
+@dataclass
 class RunnerConfig:
-    kind: str = "agent"  # agent: the built-in terminal agent in a local directory; command: a workspace command
+    kind: str = "agent"                 # "agent": the local shell; "command": a benchmark adapter's command
     command: list[str] = field(default_factory=list)
-    timeout_s: int = 3600
+    timeout_s: int = 900                # one rollout's ceiling, verifier included for a fused runner
     workers: int = 2
 
-
-@dataclass(frozen=True)
+@dataclass
 class BudgetConfig:
     max_rollouts: int = 200
-    max_improver_calls: int = 40
-    max_seconds: int = 0  # wall-clock budget of one evolve run; 0 disables it
+    max_calls: int = 600                # search-role invocations (each is several model calls)
+    max_seconds: int = 0                # wall clock of the whole workspace; 0 leaves it open
 
-
-@dataclass(frozen=True)
-class ExperimentConfig:
-    mode: str = "recursive"  # recursive: the improver may rewrite itself; iterative: it stays as seeded
-    generations: int = 3
-    children: int = 2
-    seed: int = 0
-
-
-@dataclass(frozen=True)
+@dataclass
 class Config:
     experiment_id: str
-    goal: str
-    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    goal: str = ""
+    evolve: EvolveConfig = field(default_factory=EvolveConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     runner: RunnerConfig = field(default_factory=RunnerConfig)
     budget: BudgetConfig = field(default_factory=BudgetConfig)
     harness_root: str = "harness"
-    tasks_manifest: str = "tasks/manifest.json"
+    manifest: str = "tasks/manifest.json"
     eval_command: list[str] = field(default_factory=list)
+    briefs: str = "search/briefs.md"
+    constitution: str = "search/constitution.md"
 
-
-def _section(data: dict, name: str) -> dict:
-    value = data.get(name, {})
-    if not isinstance(value, dict):
-        raise ConfigError(f"[{name}] must be a table")
-    return value
-
-
-def _command(section: dict, key: str) -> list[str]:
-    value = section.get(key, [])
-    if not isinstance(value, list) or any(not isinstance(part, str) for part in value):
-        raise ConfigError(f"{key} must be an array of strings")
-    return list(value)
-
-
-def _bounded(section: dict, key: str, default: int, low: int, high: int) -> int:
-    value = int(section.get(key, default))
-    if not low <= value <= high:
-        raise ConfigError(f"{key} must be between {low} and {high}")
-    return value
-
-
-def _experiment(exp: dict) -> tuple[str, ExperimentConfig]:
-    goal = str(exp.get("goal", "")).strip()
-    mode = str(exp.get("mode", "recursive"))
-    if not goal:
-        raise ConfigError("[experiment] goal is required")
-    if mode not in {"recursive", "iterative"}:
-        raise ConfigError("[experiment] mode must be recursive or iterative")
-    return goal, ExperimentConfig(
-        mode=mode, generations=_bounded(exp, "generations", 3, 1, 50), children=_bounded(exp, "children", 2, 1, 6),
-        seed=int(exp.get("seed", 0)))
-
-
-def load_config(path: Path) -> Config:
+def load(workspace: Path) -> Config:
+    path = Path(workspace) / "nanorsi.toml"
     try:
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"cannot read {path}: {error}") from error
-    exp = _section(data, "experiment")
-    goal, experiment = _experiment(exp)
-    model_section = _section(data, "model")
-    model = ModelConfig(
-        model=str(model_section.get("model", "configure-your-model")),
-        base_url=str(model_section.get("base_url", "")),
-        api_key_file=str(model_section.get("api_key_file", "")),
-        max_tokens=int(model_section.get("max_tokens", 8192)),
-        timeout_s=float(model_section.get("timeout_s", 600)),
-        thinking=str(model_section.get("thinking", "disabled")),
-        temperature=float(model_section.get("temperature", 0.0)),
-    )
-    if model.thinking not in {"enabled", "disabled"}:
-        raise ConfigError("[model] thinking must be enabled or disabled")
-    if not 0.0 <= model.temperature <= 2.0:
-        raise ConfigError("[model] temperature must be between 0 and 2")
-    runner_section = _section(data, "runner")
-    runner = RunnerConfig(
-        kind=str(runner_section.get("kind", "agent")),
-        command=_command(runner_section, "command"),
-        timeout_s=int(runner_section.get("timeout_s", 3600)),
-        workers=_bounded(runner_section, "workers", 2, 1, 16),
-    )
-    if runner.kind not in {"agent", "command"}:
-        raise ConfigError("[runner] kind must be agent or command")
-    if runner.kind == "command" and not runner.command:
-        raise ConfigError("[runner] command is required when kind is command")
-    if runner.kind == "agent" and not _command(_section(data, "eval"), "command"):
-        raise ConfigError("[eval] command is required with the built-in agent: only the evaluator can score its sandboxes")
-    budget_section = _section(data, "budget")
-    budget = BudgetConfig(
-        max_rollouts=int(budget_section.get("max_rollouts", 200)),
-        max_improver_calls=int(budget_section.get("max_improver_calls", 40)),
-        max_seconds=int(budget_section.get("max_seconds", 0)),
-    )
-    if budget.max_rollouts < 1 or budget.max_improver_calls < 1 or budget.max_seconds < 0:
-        raise ConfigError("[budget] limits must be positive (max_seconds may be 0 = off)")
-    return Config(
-        experiment_id=str(exp.get("id", Path(path).parent.name)),
-        goal=goal, experiment=experiment, model=model, runner=runner, budget=budget,
-        harness_root=str(_section(data, "harness").get("root", "harness")),
-        tasks_manifest=str(_section(data, "tasks").get("manifest", "tasks/manifest.json")),
-        eval_command=_command(_section(data, "eval"), "command"),
-    )
+    experiment = data.get("experiment")
+    if not isinstance(experiment, dict) or not isinstance(experiment.get("id"), str) or not experiment["id"].strip():
+        raise ConfigError("[experiment] needs an id")
+    config = Config(experiment["id"].strip(), goal=str(experiment.get("goal", "")))
+    for attribute in ("evolve", "model", "runner", "budget"):
+        setattr(config, attribute, _section(data, attribute, type(getattr(config, attribute))))
+    for attribute, table, key in (("harness_root", "harness", "root"), ("manifest", "tasks", "manifest"),
+                                  ("briefs", "search", "briefs"), ("constitution", "search", "constitution")):
+        setattr(config, attribute, str(_section(data, table, dict).get(key) or getattr(config, attribute)))
+    command = _section(data, "eval", dict).get("command", [])
+    config.eval_command = [] if command == [] else _list(command)  # empty: the runner fuses the verification
+    if config.evolve.delta == CALIBRATE:
+        config.evolve.delta = None
+    _check(config)
+    return config
+
+def _section(data: dict, name: str, cls):
+    section = data.get(name, {})
+    if not isinstance(section, dict):
+        raise ConfigError(f"[{name}] must be a table")
+    if cls is dict:
+        return section
+    unknown = sorted(set(section) - set(cls.__dataclass_fields__))
+    if unknown:
+        raise ConfigError(f"[{name}] has unknown key(s): {', '.join(unknown)}")
+    try:
+        return cls(**section)
+    except TypeError as error:
+        raise ConfigError(f"[{name}]: {error}") from error
+
+def _check(config: Config) -> None:
+    evolve = config.evolve
+    for name in POSITIVE:
+        _count(getattr(evolve, name), f"[evolve] {name}", 1)
+    for name in NON_NEGATIVE:
+        _count(getattr(evolve, name), f"[evolve] {name}", 0)
+    for name in NUMBERS:
+        value = getattr(evolve, name)
+        if name == "delta" and value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigError(f"[evolve] {name} must be a number")
+    if evolve.candidates > 8:
+        raise ConfigError("[evolve] candidates must be between 1 and 8")
+    if evolve.edits_min > evolve.edits_max or evolve.explore_slots >= evolve.candidates \
+            or not 0 <= evolve.max_missing_frac <= 1 or evolve.delta_z <= 0:
+        raise ConfigError("[evolve] needs edits_min <= edits_max, explore_slots < candidates, delta_z > 0 "
+                          "and 0 <= max_missing_frac <= 1")
+    runner = config.runner
+    if runner.kind not in ("agent", "command"):
+        raise ConfigError(f"[runner] kind must be agent or command, not {runner.kind!r}")
+    _count(runner.timeout_s, "[runner] timeout_s", 1)
+    _count(runner.workers, "[runner] workers", 1)
+    if runner.kind == "command" and not _command(runner.command):
+        raise ConfigError('[runner] kind = "command" needs [runner] command')
+    if runner.kind == "agent" and not _command(config.eval_command):
+        raise ConfigError('[runner] kind = "agent" needs [eval] command: the local agent has no verifier of its own')
+    _count(config.budget.max_rollouts, "[budget] max_rollouts", 1)
+    _count(config.budget.max_calls, "[budget] max_calls", 0)
+    _count(config.budget.max_seconds, "[budget] max_seconds", 0)
+
+def _count(value, where: str, low: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < low:
+        raise ConfigError(f"{where} must be an integer >= {low}")
+
+def _command(value) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(part, str) and part for part in value)
+
+def _list(value) -> list[str]:
+    if not _command(value):
+        raise ConfigError("[eval] command must be a non-empty array of strings")
+    return list(value)

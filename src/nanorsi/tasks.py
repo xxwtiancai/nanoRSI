@@ -1,14 +1,16 @@
 """Task manifest: the frozen set of work items and the split each one belongs to.
 
-Splits are declared before a run and never change during it. The improver reads the
-train split and may look at val scores; the test split exists only to be scored once,
-after a freeze, and nothing in the loop ever reads it for decisions."""
+Splits are declared before a run and never change during it. The train split is the
+evolve set: the search may measure it as often as it likes. The val and test splits — and a
+holdout split, where the workspace has one — exist only to be scored once, after a freeze,
+and nothing in the search ever reads them."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "val", "test", "holdout")
+REQUIRED = ("train", "val", "test")   # a workspace need not hold tasks out
 
 
 class TaskError(ValueError):
@@ -45,7 +47,7 @@ def load_tasks(root: Path, manifest: str) -> list[dict]:
                       "setup": setup, "extra": extra})
     if not tasks:
         raise TaskError("manifest has no tasks")
-    missing = [split for split in SPLITS if not by_split(tasks, split)]
+    missing = [split for split in REQUIRED if not by_split(tasks, split)]
     if missing:
         raise TaskError(f"manifest split(s) empty: {', '.join(missing)}")
     return tasks

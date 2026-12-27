@@ -6,6 +6,9 @@ build/
 dist/
 .eggs/
 .venv/
+/nano-demo/
+/lab/
+/tb/
 .coverage
 htmlcov/
 .mypy_cache/

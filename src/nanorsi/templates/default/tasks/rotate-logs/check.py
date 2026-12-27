@@ -20,7 +20,7 @@ def main() -> None:
             work = Path(tmp) / "w"
             shutil.copytree(sys.argv[1], work)
             try:
-                proc = subprocess.run(["./rotate.sh", "2"], cwd=str(work), capture_output=True, text=True, timeout=60)
+                proc = subprocess.run(["./rotate.sh", "2"], cwd=str(work), capture_output=True, check=False, text=True, timeout=60)
                 code = proc.returncode
             except (OSError, subprocess.TimeoutExpired):
                 code = 1

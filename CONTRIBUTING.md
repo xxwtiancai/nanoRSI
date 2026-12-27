@@ -1,28 +1,36 @@
 # Contributing
 
-## Ground rules
-
-1. Run tests before every commit.
-2. Keep the core standard-library-only.
-3. Keep the nano budget enforced by `tests/test_architecture.py`.
-4. Add a failing test before changing runtime behavior.
-5. Update `docs/specification.md` when adding or changing a state, module, or invariant.
-6. Do not add databases, services, dashboards, schedulers, plugin loaders, vendor adapters, or distributed execution to the core. Model bridges belong to examples/templates.
-7. Keep train feedback, validation selection and final testing separate. Mocked tests must not be presented as measured model improvements.
-
 ## Local verification
 
+Use Python 3.11 or newer and Bash. From the repository root, install the
+checkout in a virtual environment so subprocesses can import the same code.
+
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e .
-PYTHONPATH=src python -m unittest discover -v
-python -m compileall -q src examples tests
+python -m unittest discover -v
+python -m compileall -q src examples/benchmarks tests
 git diff --check
 ```
 
-Use Python 3.11 or newer in a virtual environment. Git is required. Install the checkout before testing: evaluator subprocesses run in temporary directories, where a relative `PYTHONPATH=src` does not locate this repository.
+The test suite uses scripted model responses. No API key or Docker service is
+required. For benchmark setup, see [Terminal-Bench](examples/benchmarks/terminal_bench/).
+
+## Ground rules
+
+1. Add a failing test before changing runtime behavior. Run the suite before committing.
+2. Keep the core standard-library-only and within the limits in [the architecture tests](tests/test_architecture.py).
+3. Update the [specification](docs/specification.md) when changing a state, module or invariant.
+4. Put benchmark adapters in [examples/benchmarks/](examples/benchmarks/). Keep the agent loop in the editable [seed harness](src/nanorsi/templates/default/harness/).
+5. Use only `train` for search and selection. Score `val`, `test` and optional `holdout` after freezing, once per harness and split. Label scripted results as demonstrations.
 
 ## Commit style
 
-Explain why a change is needed in the subject, preserve decision context in the body, and include verification evidence.
+Keep commits focused. Explain why the change is needed in the subject and
+describe the decision in the body. Include verification evidence. Use
+Git-native Lore trailers such as `Constraint:`, `Rejected:`, `Tested:`,
+`Not-tested:`, `Scope-risk:` and `Directive:` where they add value.
 
-Use Git-native Lore trailers where they add value: `Constraint:`, `Rejected:`, `Tested:`, `Not-tested:`, `Scope-risk:` and `Directive:`. Keep commits focused. Parallel contributors must own separate files and preserve each other's changes; integration and review belong to the coordinating maintainer.
+When working in parallel, agree on file ownership and preserve each other's
+changes. The coordinating maintainer handles integration and review.

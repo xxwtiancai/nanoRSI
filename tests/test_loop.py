@@ -1,3 +1,5 @@
+"""The whole search offline, on the shipped smoke benchmark, with a scripted endpoint: every
+shell command, check script, dry run, ledger write and report is real; only the model is."""
 import contextlib
 import io
 import json
@@ -6,167 +8,222 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nanorsi import cli, evolve as loop, harness, scoring
-from nanorsi.config import load_config
+from nanorsi import cli, harness
 from nanorsi.ledger import Ledger
-from nanorsi.model import Model
-from nanorsi.tasks import load_tasks
 from nanorsi.templates import render
 from tests._stub import MARKER, StubTransport
 
 
-def _workspace(test, **options):
+def _workspace(test, *overrides) -> Path:
     tmp = Path(tempfile.mkdtemp())
-    test.addCleanup(setattr, cli, "_TRANSPORT", None)
     test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
     root = tmp / "ws"
-    render(root, goal="stub goal")
+    render(root, goal="g")
     path = root / "nanorsi.toml"
-    text = path.read_text(encoding="utf-8")
-    for default, replacement in (('mode = "recursive"', f'mode = "{options.get("mode", "recursive")}"'),
-                                 ("generations = 3", f"generations = {options.get('generations', 3)}"),
-                                 ("children = 2", f"children = {options.get('children', 2)}")):
-        text = text.replace(default, replacement)
+    text = path.read_text(encoding="utf-8").replace('model = "configure-your-model"', 'model = "stub"').replace(
+        'base_url = ""', 'base_url = "http://stub/v1"')
+    for section, key, value in overrides:
+        text = cli._set_key(text, section, key, value)
     path.write_text(text, encoding="utf-8")
     return root
 
 
-def _session(root: Path, transport):
-    cli._TRANSPORT = transport  # CLI calls made later in the same test reach the same scripted endpoint
-    config = load_config(root / "nanorsi.toml")
-    ledger = Ledger(root / ".nanorsi" / "ledger.jsonl")
-    model = Model(config.model, api_key="k", transport=transport)
-    return loop.Session(config, model, root, ledger), config, ledger
+def _cli(argv, stub=None):
+    """(exit code, stdout, stderr): results on stdout, progress and errors on stderr."""
+    out, err = io.StringIO(), io.StringIO()
+    cli._TRANSPORT = stub or StubTransport()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(argv)
+    finally:
+        cli._TRANSPORT = None
+    return code, out.getvalue(), err.getvalue()
 
 
-def _cli(argv: list[str]) -> int:
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        return cli.main(list(argv))
+def _json(argv, stub=None) -> dict:
+    code, out, err = _cli(argv, stub)
+    assert code == 0, err
+    return json.loads(out)
 
 
-def _run(root: Path, transport, tasks=None):
-    session, config, ledger = _session(root, transport)
-    loaded = tasks or load_tasks(root, config.tasks_manifest)
-    return loop.evolve(session, loaded, harness.read_tree(root / "harness")), session, config, ledger
+def _events(root: Path, event: str) -> list[dict]:
+    return [row for row in Ledger(root / ".nanorsi" / "ledger.jsonl").events() if row.get("event") == event]
+
+
+def _evolved(test, *overrides, stub=None) -> Path:
+    root = _workspace(test, *overrides)
+    _json(["evolve", "--workspace", str(root)], stub)
+    return root
 
 
 class LoopTests(unittest.TestCase):
-    def test_recursive_run_adopts_improving_child_then_stalls_and_tests_after_freeze(self):
+    def test_an_improving_candidate_is_adopted_a_tied_one_is_lost_and_a_neutral_one_refused(self):
         stub = StubTransport()
         root = _workspace(self)
-        result, session, config, ledger = _run(root, stub)
-        decisions = [record["decision"] for record in result["generations"]]
-        self.assertEqual(decisions, ["accept", "stall", "stall"])
-        self.assertEqual(result["final_label"], "g1/c1")
-        self.assertIn(MARKER, result["final"]["memory.md"])
-        first, later = result["generations"][0], result["generations"][1]
-        self.assertEqual((first["children"][0]["val_passed"], first["children"][0]["parent_passed"]), (2.0, 0.0))
-        self.assertIsNone(first["self_edit"])
-        self.assertEqual(later["self_edit"]["files"], ["improver/lessons.md"])
-        self.assertIn("## env-diff — val — FAIL", stub.diagnoses[0])  # the seed's own validation failures are evidence
-        self.assertNotIn("— test —", "".join(stub.diagnoses))
-        self.assertFalse(later["children"][0]["adopted"])  # equal to a parent that already passes: not an improvement
+        result = _json(["evolve", "--workspace", str(root)], stub)
+        self.assertEqual((result["harness"], result["rounds"], result["evolve"]["S"]), ("r0A", 2, 1.0))
+        self.assertEqual(result["budget"]["rollouts"], 20)  # 4 for the baseline, then 2 candidates x 4 tasks, twice
+        self.assertEqual(result["budget"]["search_calls"], 16)  # per round: the analyst, a digester per trace, 2 proposers, 2 critics
+        self.assertEqual(sum(role == "analyst" for role, _detail in stub.calls), 2 * result["rounds"])  # a report ends the analyst's loop
+        rounds = _events(root, "round")
+        base = _events(root, "baseline")[0]["S"]
+        self.assertLess(base, 0.5)  # some checks of the smoke tasks pass on work nobody did: the score is partial credit
+        self.assertEqual([(row["winner"], row["incumbent_S"], row["budget"]) for row in rounds], [("r0A", base, 4), (None, 1.0, 3)])
+        self.assertIn("within the band", rounds[1]["candidates"][0]["decision"]["reason"])
+        edits = sorted((row["t"], row["label"], row["outcome"]) for row in _events(root, "edit"))
+        self.assertEqual(edits, [(0, "r0A", "ACCEPTED"), (0, "r0B", "LOST"), (1, "r1A", "REJECTED"), (1, "r1B", "REJECTED")])
+        state = root / ".nanorsi"
+        self.assertIn(MARKER, (state / "harness" / "r0A" / "memory.md").read_text())
+        self.assertNotIn(MARKER, (state / "harness" / "seed" / "memory.md").read_text())
+        for path in ("rounds/r0/report.json", "rounds/r0/traces/wordcount.txt", "rounds/r0/digests/wordcount.failure.json",
+                     "rounds/r0/A/attempt1/proposer.md", "rounds/r0/A/attempt1/critic.md", "rounds/r0/A/diff.patch",
+                     "evals/base.train.json"):
+            self.assertTrue((state / path).is_file(), path)
+        self.assertIn("# VERIFIER", (state / "rounds" / "r0" / "traces" / "wordcount.txt").read_text())
+        ledger = Ledger(state / "ledger.jsonl")
         self.assertEqual(ledger.verify(), len(ledger.events()))
-        self.assertEqual(ledger.usage()["rollouts"], 2 + 3 * (4 + 2 + 2 + 2))
-        filed = [root / row["transcript"] for row in ledger.events() if row.get("event") == "improver"]
-        self.assertEqual(len(filed), ledger.count("improver"))
-        self.assertTrue(all(path.is_file() for path in filed))  # what every improver call read and answered
-        self.assertIn('"name": "no_solving"', filed[0].read_text(encoding="utf-8"))
 
-        # the test split is never run by the loop and refuses to run before the freeze
-        test_tasks = [task for task in load_tasks(root, config.tasks_manifest) if task["split"] == "test"]
-        self.assertFalse({task["task_id"] for task in test_tasks} & set(stub.seen_tasks))
-        with self.assertRaises(scoring.EvalError):
-            session.evaluate(test_tasks, result["final"], "final/test", "test")
-        self.assertEqual(_cli(["freeze", "--workspace", str(root)]), 0)
-        self.assertEqual(_cli(["eval", "--workspace", str(root)]), 0)
-        rows = [row for row in ledger.events() if row.get("event") == "scored" and row.get("split") == "test"]
-        self.assertEqual(sorted((row["label"], row["reward"]) for row in rows),
-                         [("final/test", 1.0), ("final/test", 1.0), ("seed/test", 0.0), ("seed/test", 0.0)])
-        self.assertEqual(_cli(["eval", "--workspace", str(root)]), 1)  # scored once
-        self.assertEqual(_cli(["evolve", "--workspace", str(root)]), 1)  # frozen
-        self.assertEqual(_cli(["verify", "--workspace", str(root)]), 0)
-        rendered = (root / "reports" / "report.md").read_text(encoding="utf-8")
-        self.assertIn("final − seed: +100.0 pp", rendered)
-        self.assertIn("over 2 paired tasks", rendered)
+        self.assertEqual(_json(["freeze", "--workspace", str(root)], stub)["harness"], "r0A")
+        self.assertIn(MARKER, (root / "harness.final" / "memory.md").read_text())
+        scored = _json(["eval", "--workspace", str(root)], stub)
+        self.assertEqual(scored["r0A"]["S"], 1.0)
+        self.assertEqual((scored["seed"]["S"], scored["seed"]["graded"]), (0.0, 2))  # the test tasks give no partial credit
+        self.assertEqual(_events(root, "freeze")[0]["tree_digest"], harness_digest(root / "harness.final"))
+        code, _out, err = _cli(["eval", "--workspace", str(root)], stub)
+        self.assertEqual((code, "already scored" in err), (1, True))  # the test split is scored once
+        code, _out, err = _cli(["eval", "--workspace", str(root), "--split", "holdout"], stub)
+        self.assertEqual((code, "has no tasks" in err), (1, True))  # this workspace holds nothing out
+        code, out, _err = _cli(["report", "--workspace", str(root)], stub)
+        self.assertEqual(code, 0)
+        self.assertIn(f"| 1 | 4 | 0 | {base:.4f} |", out)  # display rounds from 1, preserve zero-based ledger IDs
+        self.assertIn("| r0A | 100.0% | 2/2 |", out)
+        # k = 1: delta = z * sqrt(2) * sqrt(p (1 - p) / (n k)) with p the pooled score and n the tasks
+        self.assertIn(f"delta = {2 * 2 ** 0.5 * (base * (1 - base) / 4) ** 0.5:.4f} (calibrated)", out)
 
-    def test_iterative_mode_never_rewrites_the_improver(self):
+    def test_a_proposal_naming_a_task_is_refused_before_any_evaluation_and_repaired(self):
+        stub = StubTransport(proposer="leak")
+        root = _evolved(self, stub=stub)
+        refused = root / ".nanorsi" / "rounds" / "r0" / "A" / "attempt1" / "verdict.json"
+        verdict = json.loads(refused.read_text())
+        self.assertEqual((verdict["checked"], verdict["ok"]), ("precheck", False))
+        self.assertTrue(any("names the evolve-set task 'wordcount'" in reason for reason in verdict["reasons"]))
+        second = (refused.parent.parent / "attempt2" / "proposer.md").read_text()
+        self.assertIn("WHY YOUR LAST PROPOSAL WAS REFUSED", second)
+        for row in _events(root, "scored"):  # no trial ever ran the leaky tree
+            self.assertNotIn("Task wordcount", (Path(row["rollout"]["run_dir"]) / "harness" / "memory.md").read_text())
+        self.assertEqual(_events(root, "round")[0]["winner"], "r0A")
+
+    def test_a_candidate_whose_code_crashes_is_stopped_at_the_dry_run_and_never_evaluated(self):
+        root = _evolved(self, stub=StubTransport(proposer="crash"))
+        edits = _events(root, "edit")
+        self.assertEqual({row["outcome"] for row in edits}, {"smoke_fail"})
+        self.assertTrue(all(row["delta_S"] is None and row["component"] == "control_flow" for row in edits))
+        self.assertFalse([row for row in _events(root, "scored") if row["job"] != "base"])
+        gates = json.loads((root / ".nanorsi" / "rounds" / "r0" / "A" / "gates.json").read_text())
+        self.assertIn("the candidate is broken", gates["smoke"]["error"])
+
+    def test_an_over_budget_bundle_and_a_tree_that_does_not_compile_are_bounced_back(self):
+        for mode, needle in (("over_budget", "exceed this round's budget of 1"), ("broken", "does not compile")):
+            with self.subTest(mode=mode):
+                root = _evolved(self, ("evolve", "edits_max", 1), stub=StubTransport(proposer=mode))
+                state = root / ".nanorsi" / "rounds" / "r0"
+                self.assertIn(needle, (state / "A" / "attempt1" / "proposer.md").read_text())
+                self.assertEqual(len(json.loads((state / "A" / "gates.json").read_text())["edits"]), 1)
+                self.assertEqual(_events(root, "round")[0]["winner"], "r0A")
+                self.assertEqual(_events(root, "round")[0]["budget"], 1)
+
+    def test_the_critic_can_refuse_and_the_proposer_repairs(self):
+        stub = StubTransport(critic_rejects_first=True)
+        root = _evolved(self, stub=stub)
+        first = json.loads((root / ".nanorsi" / "rounds" / "r0" / "A" / "attempt1" / "verdict.json").read_text())
+        self.assertEqual((first["checked"], first["verdict"]), ("review", "reject"))
+        self.assertIn("bundles two independent changes", (root / ".nanorsi" / "rounds" / "r0" / "A" / "attempt2" / "proposer.md").read_text())
+        self.assertGreaterEqual(stub.critic_calls, 4)
+
+    def test_a_proposer_that_changes_nothing_leaves_no_candidate_and_spends_no_trials(self):
+        root = _workspace(self, ("evolve", "proposer_turns", 5))
+        result = _json(["evolve", "--workspace", str(root)], StubTransport(proposer="nothing"))
+        self.assertEqual((result["harness"], result["budget"]["rollouts"]), ("seed", 4))
+        self.assertEqual({row["outcome"] for row in _events(root, "edit")}, {"no_proposal"})
+        self.assertFalse([row for row in _events(root, "scored") if row["job"] != "base"])
+
+    def test_a_read_outside_the_harness_is_refused_and_the_proposal_goes_on(self):
+        root = _evolved(self, stub=StubTransport(proposer="jailed"))
+        self.assertIn("outside the harness directory", (root / ".nanorsi" / "rounds" / "r0" / "A" / "attempt1" / "proposer.md").read_text())
+        self.assertEqual(_events(root, "round")[0]["winner"], "r0A")
+
+    def test_a_skill_is_tagged_from_the_diff_and_lands_the_novelty_term(self):
+        root = _evolved(self, stub=StubTransport(proposer="skill"))
+        edits = [(row["label"], row["component"]) for row in _events(root, "edit") if row["t"] == 0]
+        self.assertEqual(sorted(edits), [("r0A", "prompt"), ("r0A", "skill"), ("r0B", "prompt"), ("r0B", "skill")])
+        self.assertTrue((root / ".nanorsi" / "harness" / "r0A" / "skills" / "verify" / "SKILL.md").is_file())
+        self.assertEqual(_events(root, "round")[0]["candidates"][0]["decision"]["novelty"], 1)
+
+    def test_resume_reuses_finished_work_and_the_seed_and_the_splits_stay_pinned(self):
         stub = StubTransport()
-        root = _workspace(self, mode="iterative")
-        result, _session, _config, _ledger = _run(root, stub)
-        self.assertTrue(all(record["self_edit"] is None for record in result["generations"]))
-        self.assertEqual(result["final"]["improver/lessons.md"], render_seed(root)["improver/lessons.md"])
-        self.assertNotIn(("self_edit", "improver/lessons.md"), stub.calls)
-
-    def test_edit_naming_a_task_is_recorded_and_never_scored(self):
-        stub = StubTransport(memorise=True, families=("no_solving",))
-        root = _workspace(self, children=1)
-        result, _session, _config, ledger = _run(root, stub)
-        self.assertTrue(all(record["decision"] == "stall" for record in result["generations"]))
-        self.assertIn("names a task identifier", result["generations"][0]["children"][0]["error"])
-        self.assertEqual(result["final_label"], "seed")
-        self.assertFalse([row for row in ledger.events() if row.get("event") == "scored" and str(row.get("label", "")).endswith("/c1")])
-
-    def test_a_prescription_that_breaks_the_edit_contract_gets_one_corrective_retry(self):
-        stub = StubTransport(broken_first=True)
-        root = _workspace(self, generations=1, children=1)
-        result, _session, _config, ledger = _run(root, stub)
-        child = result["generations"][0]["children"][0]
-        self.assertEqual((child["error"], child["files"]), ("", ["memory.md"]))  # the retry was a valid prescription
-        self.assertEqual(child["adopted"], True)
-        transcript = next((root / ".nanorsi" / "improver").glob("*-prescribe.md")).read_text(encoding="utf-8")
-        self.assertIn("# REPLY, INVALID (reply must list 1-2 editable files", transcript)
-        self.assertEqual(ledger.events()[-1]["event"], "generation")
-
-    def test_resume_reuses_finished_work_and_restores_the_standing_harness(self):
-        stub = StubTransport()
-        root = _workspace(self, generations=2)
-        first, _session, _config, ledger = _run(root, stub)
-        self.assertEqual([record["decision"] for record in first["generations"]], ["accept", "stall"])
-        calls, scored = len(stub.calls), ledger.count("scored")
-        path = root / "nanorsi.toml"
-        path.write_text(path.read_text(encoding="utf-8").replace("generations = 2", "generations = 3"), encoding="utf-8")
-        second, _session, _config, ledger = _run(root, stub)
-        self.assertEqual([record["generation"] for record in second["generations"]], [1, 2, 3])
-        self.assertEqual(second["final_label"], "g1/c1")
-        self.assertIn(MARKER, second["final"]["memory.md"])
-        self.assertEqual(ledger.count("scored", label="g1/evidence"), 4)
-        self.assertEqual(ledger.count("scored"), scored + 10)  # generation 3 only: 4 evidence + 4 children + 2 parent
-        self.assertGreater(len(stub.calls), calls)
-
-    def test_seed_and_splits_are_pinned_by_the_ledger(self):
-        from nanorsi.cli import _seed
-        from nanorsi.ledger import LedgerError
         root = _workspace(self)
-        config = load_config(root / "nanorsi.toml")
-        ledger = Ledger(root / ".nanorsi" / "ledger.jsonl")
-        tasks = load_tasks(root, config.tasks_manifest)
-        _seed(root, config, ledger, tasks)
+        first = _json(["evolve", "--workspace", str(root)], stub)
+        again = _json(["evolve", "--workspace", str(root)], stub)
+        self.assertEqual((again["rounds"], again["budget"]), (2, first["budget"]))
         memory = root / "harness" / "memory.md"
-        original = memory.read_text(encoding="utf-8")
-        memory.write_text("# Memory\n\nedited after the start\n", encoding="utf-8")
-        with self.assertRaisesRegex(LedgerError, "seed harness changed"):
-            _seed(root, config, ledger, tasks)
-        memory.write_text(original, encoding="utf-8")
-        manifest = root / "tasks" / "manifest.json"
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-        data["tasks"][0]["split"] = "val"
-        manifest.write_text(json.dumps(data), encoding="utf-8")
-        with self.assertRaisesRegex(LedgerError, "splits changed"):
-            _seed(root, config, ledger, load_tasks(root, config.tasks_manifest))
+        memory.write_text(memory.read_text() + "\n- edited after the run started\n")
+        code, _out, err = _cli(["evolve", "--workspace", str(root)], stub)
+        self.assertEqual((code, "the seed harness changed" in err), (1, True))
+        memory.write_text(memory.read_text().replace("\n- edited after the run started\n", ""))
+        manifest = json.loads((root / "tasks" / "manifest.json").read_text(encoding="utf-8"))
+        manifest["tasks"][0]["split"], manifest["tasks"][4]["split"] = "val", "train"
+        (root / "tasks" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        code, _out, err = _cli(["evolve", "--workspace", str(root)], stub)
+        self.assertEqual((code, "task splits changed" in err), (1, True))
+
+    def test_the_budget_stops_the_run_and_a_rerun_continues_without_repeating_finished_trials(self):
+        stub = StubTransport()
+        root = _workspace(self, ("budget", "max_rollouts", 6))
+        stopped = _json(["evolve", "--workspace", str(root)], stub)
+        self.assertIn("rollout budget is spent", stopped["stopped"])
+        self.assertEqual((_events(root, "round"), stopped["harness"]), ([], "seed"))
+        path = root / "nanorsi.toml"
+        path.write_text(cli._set_key(path.read_text(encoding="utf-8"), "budget", "max_rollouts", 40))
+        done = _json(["evolve", "--workspace", str(root)], stub)
+        self.assertEqual((done["harness"], done["budget"]["rollouts"]), ("r0A", 20))
+        self.assertEqual(len(_events(root, "round")), 2)
 
 
-def render_seed(root: Path) -> dict:
-    return harness.read_tree(root / "harness")
+class HoldoutTests(unittest.TestCase):
+    def test_a_holdout_split_is_scored_once_after_the_freeze_and_never_read_by_the_search(self):
+        stub = StubTransport()
+        root = _workspace(self)
+        path = root / "tasks" / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        next(task for task in data["tasks"] if task["task_id"] == "size-report")["split"] = "holdout"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(_cli(["eval", "--workspace", str(root), "--split", "holdout"], stub)[0], 1)  # nothing is archived yet
+        _json(["evolve", "--workspace", str(root)], stub)
+        self.assertNotIn("size-report", {row["task"] for row in _events(root, "scored")})  # the search ran train tasks only
+        early = _cli(["eval", "--workspace", str(root), "--split", "holdout"], stub)
+        self.assertEqual((early[0], "scored only after" in early[2]), (1, True))
+        self.assertEqual(_events(root, "configured")[0]["splits"]["holdout"], ["size-report"])
+        _json(["freeze", "--workspace", str(root)], stub)
+        scored = _json(["eval", "--workspace", str(root), "--split", "holdout"], stub)
+        self.assertEqual({label: (row["graded"], row["expected"]) for label, row in scored.items() if label != "usage"},
+                         {"seed": (1, 1), "r0A": (1, 1)})
+        self.assertEqual({row["split"] for row in _events(root, "scored") if row["task"] == "size-report"}, {"holdout"})
+        code, _out, err = _cli(["eval", "--workspace", str(root), "--split", "holdout"], stub)
+        self.assertEqual((code, "already scored" in err), (1, True))
 
 
 class StandingTests(unittest.TestCase):
-    def test_standing_without_generations_is_the_seed(self):
-        stub = StubTransport()
+    def test_a_fresh_workspace_reports_the_seed_and_refuses_to_freeze_or_score(self):
         root = _workspace(self)
-        session, _config, _ledger = _session(root, stub)
-        label, tree = loop.standing(session, render_seed(root))
-        self.assertEqual((label, tree), ("seed", render_seed(root)))
+        code, out, _err = _cli(["report", "--workspace", str(root)])
+        self.assertEqual((code, out.startswith("# nanoRSI report — smoke-lab"), "none — the run is open" in out), (0, True, True))
+        self.assertEqual(_cli(["freeze", "--workspace", str(root)])[0], 1)
+        self.assertIn("nothing to freeze", _cli(["freeze", "--workspace", str(root)])[2])
+        self.assertEqual(_cli(["eval", "--workspace", str(root)])[0], 1)
+
+
+def harness_digest(directory: Path) -> str:
+    return harness.digest(harness.read_tree(directory))
 
 
 if __name__ == "__main__":

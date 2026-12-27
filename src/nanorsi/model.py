@@ -1,12 +1,8 @@
-"""Chat-completions client (standard library only) and the one reply grammar
-every improver call uses: a single JSON header line, then optional fenced bodies.
-
-File payloads never ride inside JSON strings — GLM-class models break escaping
-on whole files — so bodies travel as ```fences after the header."""
+"""Chat-completions client (standard library only). One configured endpoint serves
+the frozen policy and every search role; `call(messages)` returns (text, usage)."""
 from __future__ import annotations
 
 import json
-import re
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +12,12 @@ from pathlib import Path
 class ModelError(RuntimeError):
     pass
 
+class SearchFailed(RuntimeError):
+    """A search role (analyst, digester, proposer, critic) could not deliver; the run records it and moves on."""
+
+
+class BudgetExhausted(RuntimeError):
+    """A budget is spent. It ends the run, whatever was in progress; it is never a tool's error to be read."""
 
 def load_api_key(path: str) -> str:
     if not path:
@@ -28,10 +30,7 @@ def load_api_key(path: str) -> str:
         raise ModelError("api key file must contain exactly one key")
     return text
 
-
 class Model:
-    """One configured endpoint. `call(messages)` returns (text, usage)."""
-
     def __init__(self, config, *, api_key: str | None = None, transport=None):
         self.config = config
         self._key = api_key
@@ -41,6 +40,12 @@ class Model:
         if self._key is None:
             self._key = load_api_key(self.config.api_key_file)
         return self._key
+
+    def preflight(self):
+        if self._transport is None:
+            if not self.config.base_url.startswith(("http://", "https://")):
+                raise ModelError("Use an HTTP(S) endpoint. Offline demos support only the scripted run.")
+            self.key()
 
     def _send(self, payload: dict, timeout: float) -> dict:
         if self._transport is not None:
@@ -61,7 +66,7 @@ class Model:
         payload = {"model": self.config.model, "messages": messages,
                    "thinking": {"type": self.config.thinking}, "temperature": self.config.temperature,
                    "max_tokens": max_tokens or self.config.max_tokens}
-        last = None
+        last = ModelError("no completion attempts")
         for attempt in range(retries + 1):
             left = None if deadline is None else deadline - time.monotonic()
             if left is not None and left <= 0:
@@ -86,61 +91,3 @@ class Model:
                 pause = min(90, 6 * 2 ** attempt)
                 time.sleep(pause if left is None else min(pause, max(0.0, left)))
         raise last
-
-
-_HEADER = re.compile(r"^\s*(\{.*\})\s*$")
-_FENCE = re.compile(r"```[a-zA-Z0-9_.-]*\n(.*?)```", re.S)
-
-
-def parse_reply(text: str) -> tuple[dict, list[str]]:
-    """Return (header dict, fenced bodies in order). Raises ModelError."""
-    lines = text.strip().splitlines()
-    header = None
-    for line in lines[:4]:
-        match = _HEADER.match(line)
-        if match:
-            try:
-                header = json.loads(match.group(1))
-            except ValueError as error:
-                raise ModelError(f"bad JSON header: {error}") from error
-            break
-    if not isinstance(header, dict):
-        stripped = text.strip()
-        if stripped.startswith("{") and stripped.endswith("}"):
-            try:
-                header = json.loads(stripped)
-            except ValueError as error:
-                raise ModelError(f"bad JSON header: {error}") from error
-        else:
-            raise ModelError("reply has no JSON header line")
-    return header, [body for body in _FENCE.findall(text)]
-
-
-def ask(model: Model, system: str, user: str, *, max_tokens: int | None = None,
-        keep: Path | None = None, check=None) -> tuple[dict, list[str], dict]:
-    """One improver call with a single structured retry on a reply that cannot be used: unparseable, or
-    rejected by `check(header, bodies)` with a ModelError. `keep` files the whole exchange."""
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    transcript = [f"# SYSTEM\n\n{system}\n\n# USER\n\n{user}"]
-    text, usage = model.call(messages, max_tokens=max_tokens)
-    try:
-        for retry in (False, True):
-            try:
-                header, bodies = parse_reply(text)
-                if check is not None:
-                    check(header, bodies)
-                break
-            except ModelError as error:
-                if retry:
-                    raise
-                transcript.append(f"# REPLY, INVALID ({error})\n\n{text}")
-                messages += [{"role": "assistant", "content": text},
-                             {"role": "user", "content": f"INVALID REPLY ({error}). Answer again: exactly one JSON "
-                                                         "header line first, then any fenced bodies."}]
-                text, more = model.call(messages, max_tokens=max_tokens)
-                usage = {k: usage.get(k, 0) + more.get(k, 0) for k in ("calls", "input_tokens", "output_tokens")}
-    finally:
-        if keep is not None:
-            keep.parent.mkdir(parents=True, exist_ok=True)
-            keep.write_text("\n\n".join([*transcript, f"# REPLY\n\n{text}"]), encoding="utf-8")
-    return header, bodies, usage
