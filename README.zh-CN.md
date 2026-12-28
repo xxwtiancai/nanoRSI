@@ -4,80 +4,102 @@
 
 <p align="center">
   <a href="README.md">English</a> ·
-  <a href="#快速开始">离线入门</a> ·
+  <a href="#快速开始">重放实验</a> ·
   <a href="#接入模型">配置模型</a> ·
   <a href="#运行-terminal-bench">跑基准</a> ·
   <a href="#terminal-bench-20-小规模实测">实验结果</a>
 </p>
 
-**nanoRSI 是一套可以在笔记本上跑的智能体自我改进实验。** 模型权重保持不变，智能体根据失败记录修改自己的代码、提示词或配置，再用任务自带的测试决定是否保留改动。
+**一条能执行的查询，为什么会漏掉符合条件的教授？** 在这次 Terminal-Bench 2.0 实验中，nanoRSI 让 GLM-5.3 从知识图谱查询和日志匹配中找出问题，修改自己的执行代码、提示词和工具。模型权重始终固定。两轮搜索结束后，再用混合票据和百万行 CSV 等未见任务检验改动。
 
 ## 快速开始
 
-先用[预设回复](src/nanorsi/templates/demo.json)跑一轮。文件操作、判分和选择都在本机执行，无需安装项目、密钥或 Docker。准备 Git、Python 3.11+ 和 Bash，Windows 用户可用 WSL。
+**先在本机重放这次真实实验。** 只需 Git、Python 3.11+ 和 Bash。命令会用项目的[选择器](src/nanorsi/select.py)重新计算哪一版应该获选，无需安装项目、密钥或 Docker。Windows 用户可用 WSL。
 
 ```bash
 git clone https://github.com/xxwtiancai/nanoRSI.git
 cd nanoRSI
 python3 --version
-python3 demo.py
+PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
 ```
 
-已有代码就从仓库根目录执行最后两行。若版本低于 3.11，后续把 `python3` 换成已安装的新版解释器，如 `python3.11`。
+已有代码就从仓库根目录运行最后两行。若版本过低，把 `python3` 换成 `python3.11` 或更新版本。
 
-看到下面三行，说明你已完成一轮搜索。
+先看训练结果。`seed` 是初始版，`r0A` 和 `r0B` 是第一轮的两个候选。两个分数分别对应知识图谱查询和日志匹配，每题各跑两次。最后两列是平均每次消耗的 token 和选择结果。
 
 ```text
-Round 1   A 100.0% · selected r0A
-Test      seed   0.0%  (1/1 graded)
-Test      r0A    100.0%  (1/1 graded)
+Agent  Passes   Tokens/run  Decision
+seed  1/2 + 2/2     80,068  start
+r0A   1/2 + 2/2    114,638  rejected
+r0B   2/2 + 2/2    180,874  selected
+r1A   0/2 + 2/2    264,557  rejected
+r1B   2/2 + 2/2    142,479  selected
+Selected: seed -> r0B -> r1B
 ```
 
-`seed` 是初始版，`r0A` 是第一轮的候选 A。打开 `nano-demo/reports/report.md` 看报告。这组演示分数只用来解释流程。想再跑一次，用 `python3 demo.py another-demo` 创建新目录。
+这里重放的是[公开账本](examples/results/terminal-bench-v0.7/ledger.jsonl)里的选择过程。要让自己的模型重新解题、提出改动，跳到[配置模型](#接入模型)和[运行基准](#运行-terminal-bench)。
 
 ## 智能体如何改进
 
-**跟着一道词频题，找出智能体说“完成了”却得零分的原因。** 以下命令都在仓库根目录执行，使用上一步的 `nano-demo/`。
+### 第一轮 · 大学知识图谱查询
 
-### 1. 找到失败原因
+[大学知识图谱任务](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/sparql-university/instruction.md)要求用 SPARQL 找出满足职称、院系、在读人数和地区限制的教授，还要汇总每个人目前任职的所有国家。查询能运行，结果集仍可能出错。
 
-```bash
-round=nano-demo/.nanorsi/rounds/r0
-cat "$round/traces/wordcount.txt"
-cat "$round/report.json"
-```
+初始版的一次运行读到了被截断的数据，手工核对后就结束了。文件存在，查询也能执行，结果集却漏了一名符合条件的教授。两个候选都增强了截断提示，要求智能体分段重读缺失的数据，并在第一次说 `done` 后再检查一次。
 
-任务要求把最常见的三个词写进 `out/top3.txt`。初始版第一步就说 `done`。轨迹里虽然有 `finished True`，但文件没有生成，4 项检查全失败了。分析员把原因记为 `premature_done`，即过早结束。
+**为什么选 B？** `r0A` 仍然只过 3/4，平均 token 却多了 43%。`r0B` 把查询题从 1/2 提到 2/2，训练合计 4/4，额外开销在本次规则允许的范围内。
 
-### 2. 看它改了什么
+### 第二轮 · 日志中最后一个有效日期
 
-```bash
-cat nano-demo/.nanorsi/rounds/r0/A/diff.patch
-```
+[日志匹配题](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/regex-log/instruction.md)要求一行中有合法 IPv4 地址才提取日期，多个日期只取最后一个，还要排除嵌在其他字符串里的伪匹配。两次都答对了，为什么还要改？
 
-这次只改了 [policy.toml](src/nanorsi/templates/default/harness/policy.toml) 里的一个开关。
+`r0B` 有一次在第 19 步单独写了 `done`，解析器把它当成无效回复。`r1B` 增加了末行完成信号的兼容处理，并在压缩历史时保留输出截断提醒。两版训练都过 4/4，`r1B` 平均每次少用 **21.2%** 的 token，因此获选。多项修改同时发生，无法把节省归给某一行代码。
 
-```diff
--verify_before_done = false
-+verify_before_done = true
-```
-
-### 3. 检查改动有没有生效
-
-```bash
-runs=nano-demo/.nanorsi/evals
-cat "$runs"/r0A-*/wordcount*/trajectory.md
-```
-
-候选 A 第一次说 `done` 时收到了检查提醒。接着它执行命令，写出 `the`、`and`、`dog`，然后再次说 `done`。为什么这一次可以结束？打开 [agent.py](src/nanorsi/templates/default/harness/agent.py)，看看 `_nudge` 函数里的 `loop.verified` 是什么时候变成 `True` 的。
+[查看智能体实际改动](examples/benchmarks/terminal_bench/variants/glm53-r1b.patch) · [逐条核对事件与判据](examples/results/terminal-bench-v0.7/#follow-the-decisions)
 
 ![读取轨迹、修改候选、审查和试跑、选择下一轮起点](docs/assets/brand/search-loop.svg)
 
-这套执行代码、提示词和配置合称 **harness**。nanoRSI 用不超过 2,500 行标准库 Python 实现了 [RRSI](https://github.com/google-research/rrsi) 的核心搜索流程。继续读 [evolve.py](src/nanorsi/evolve.py) 的 `round_` 和 [select.py](src/nanorsi/select.py) 的 `judge`，就能追到一次选择的依据。候选也可能因同分但更省 token 而获选。
+nanoRSI 用不超过 2,500 行标准库 Python 实现 [RRSI](https://github.com/google-research/rrsi) 的核心搜索流程。执行代码、提示词和配置合称 **harness**。从 [evolve.py](src/nanorsi/evolve.py) 的 `round_` 读到 [select.py](src/nanorsi/select.py) 的 `judge`，可以追踪每次选择。
+
+## Terminal-Bench 2.0 小规模实测
+
+### 冻结后 · 换一类工作，还能做得更好吗？
+
+读命令输出的 `Held-out trials` 部分。以下四道题都没有参与搜索，初始版和冻结版各跑两次。
+
+| 任务 | 初始版 | 冻结版 r1B |
+| --- | ---: | ---: |
+| [识别混合票据并汇总金额](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/financial-document-processor/instruction.md) | 1/2 | **2/2** |
+| [用 Vim 宏改写百万行 CSV](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/large-scale-text-editing/instruction.md) | 0/2 | **1/2** |
+| 从图片还原代码 | 2/2 | 2/2 |
+| 多约束排程 | 2/2 | 2/2 |
+| **总计** | **5/8** | **7/8** |
+
+- **票据处理**　要区分 JPG、PDF 中的发票与其他文件，提取金额和增值税并生成汇总表。初始版有一次说任务已完成，却因金额错误只过了 6/7 项检查。冻结版有一次到达 60 步上限，交付物却通过了全部 7 项检查。最终得分看交付物。
+- **百万行编辑**　脚本必须遵守 Vim 宏的命令限制，输出还得逐字节一致。冻结版两次都收到了完成前核查提醒，其中一次仍因命令不合规而失败。提醒生效了，正确性仍要靠测试确认。
+
+这次通过率 **62.5% → 87.5%**，提高 **25 个百分点**。每次测试平均消耗 **184,650 → 160,148 token**，下降 **13.3%**，不含搜索开销。只有 4 道不同的测试任务，尚不能证明稳定增益。
+
+**动手核对**　看每题后面括号里的 token 总量。两道提分的任务都用了更多 token。整体用量为何还能下降？对比从图片还原代码那一行。
+
+[完整记录与证据边界](examples/results/terminal-bench-v0.7/) · [试用冻结版](examples/benchmarks/terminal_bench/#try-a-frozen-harness) · [v0.6 递归改进对照](examples/results/terminal-bench-v0.6/)
+
+<details>
+<summary>可选练习 · 在本机执行一次不需要密钥的脚本演示</summary>
+
+```bash
+python3 demo.py
+cat nano-demo/.nanorsi/rounds/r0/A/diff.patch
+cat nano-demo/reports/report.md
+```
+
+这条命令用[预设回复](src/nanorsi/templates/demo.json)驱动练习任务，实际执行本地命令、判分和筛选。输出目录为 `nano-demo/`。再次运行请换新目录，例如 `python3 demo.py another-demo`。演示与上面的真实基准记录相互独立。
+
+</details>
 
 ## 接入模型
 
-想先核对已发布的数字？直接跳到[实验结果](#terminal-bench-20-小规模实测)，无需密钥。要自己跑实验，请先完成以下两步，再选内置任务或 Terminal-Bench。
+想让模型自己提出改动，先完成下面两步，再选[真实基准](#运行-terminal-bench)或[内置练习](#用内置任务做第一次实验)。
 
 > [!WARNING]
 > 使用一次性隔离环境和有限额度的密钥。生成的 Python 和 Bash 能以当前用户权限运行。即使任务用 Docker，候选 Python 仍可能在宿主机执行。模型调用可能产生费用。请先读[安全说明](SECURITY.md)。
@@ -108,9 +130,49 @@ test -r "$MODEL_KEY_FILE" && test -s "$MODEL_KEY_FILE" && echo "Key file ready"
 
 没看到 `Key file ready` 时，请检查路径和权限。这一步只确认文件可读且非空。
 
+## 运行 Terminal-Bench
+
+先完成[模型配置](#接入模型)，再按目标选一条路线。
+
+- **第一次跑基准**　按下方步骤运行默认的 `mini` 任务。
+- **复现 GLM-5.3 实测流程**　改用[实测复现命令](examples/results/terminal-bench-v0.7/#repeat-the-protocol)。该实验的测试题与默认 `mini` 不同。
+- **从冻结版继续搜索**　在新工作区首次运行前[应用 r1B 补丁](examples/benchmarks/terminal_bench/#try-a-frozen-harness)。
+
+### 1. 检查运行环境
+
+启动 Docker。已安装 `uv` 的用户可用 `uv tool install harbor==0.28.0` 安装本项目实测的 [Harbor](https://github.com/laude-institute/harbor) 版本。
+
+```bash
+docker info
+harbor --version
+```
+
+### 2. 准备默认任务
+
+`mini` 用 2 道训练题、2 道验证题、4 道测试题，搜索 2 轮，每题 2 次。首次准备会下载任务并缓存验证工具。`prepare` 会创建并配置新目录 `tb/`，不用再执行 `new` 或 `configure`。
+
+```bash
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
+  --model "$MODEL_ID" \
+  --base-url "$MODEL_BASE_URL" \
+  --api-key-file "$MODEL_KEY_FILE"
+nanorsi doctor --workspace ./tb
+```
+
+### 3. 运行并对比
+
+确认 `doctor` 显示 `train 2, val 2, test 4`。若所有候选都能评测、最终版本有变化且无需重试，预计执行 36 次任务。启动前请确认费用上限。
+
+```bash
+nanorsi run --workspace ./tb
+cat tb/reports/report.md
+```
+
+在 **Test results** 里先看有效试验数，再比较初始版和冻结版在同一批题上的分数。[基准指南](examples/benchmarks/terminal_bench/)还介绍了预算、参考解检查和网络排障。
+
 ## 用内置任务做第一次实验
 
-**先用这条路线检查模型能否完成整个流程。** 内置 8 道练习题，不需要 Docker。只想跑真实基准，可以直接跳到[下一节](#运行-terminal-bench)。
+**先用这条路线检查模型能否完成整个流程。** 内置 8 道练习题，不需要 Docker。若已选择基准路线，可跳过本节。
 
 ### 1. 创建并检查工作区
 
@@ -174,65 +236,6 @@ nanorsi verify --workspace ./lab
 ```
 
 </details>
-
-## 运行 Terminal-Bench
-
-先完成[模型配置](#接入模型)，再按目标选一条路线。
-
-- **第一次跑基准**　按下方步骤运行默认的 `mini` 任务。
-- **复现 GLM-5.3 实测流程**　改用[实测复现命令](examples/results/terminal-bench-v0.7/#repeat-the-protocol)。该实验的测试题与默认 `mini` 不同。
-- **从冻结版继续搜索**　在新工作区首次运行前[应用 r1B 补丁](examples/benchmarks/terminal_bench/#try-a-frozen-harness)。
-
-### 1. 检查运行环境
-
-启动 Docker。已安装 `uv` 的用户可用 `uv tool install harbor==0.28.0` 安装本项目实测的 [Harbor](https://github.com/laude-institute/harbor) 版本。
-
-```bash
-docker info
-harbor --version
-```
-
-### 2. 准备默认任务
-
-`mini` 用 2 道训练题、2 道验证题、4 道测试题，搜索 2 轮，每题 2 次。首次准备会下载任务并缓存验证工具。`prepare` 会创建并配置新目录 `tb/`，不用再执行 `new` 或 `configure`。
-
-```bash
-python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
-  --model "$MODEL_ID" \
-  --base-url "$MODEL_BASE_URL" \
-  --api-key-file "$MODEL_KEY_FILE"
-nanorsi doctor --workspace ./tb
-```
-
-### 3. 运行并对比
-
-确认 `doctor` 显示 `train 2, val 2, test 4`。若所有候选都能评测、最终版本有变化且无需重试，预计执行 36 次任务。启动前请确认费用上限。
-
-```bash
-nanorsi run --workspace ./tb
-cat tb/reports/report.md
-```
-
-在 **Test results** 里先看有效试验数，再比较初始版和冻结版在同一批题上的分数。[基准指南](examples/benchmarks/terminal_bench/)还介绍了预算、参考解检查和网络排障。
-
-## Terminal-Bench 2.0 小规模实测
-
-固定 GLM-5.3，在两轮搜索后冻结 `r1B`。4 道未参与搜索的任务，每个版本每题各跑 2 次。
-
-| 指标 | 初始版 | 冻结版 |
-| --- | ---: | ---: |
-| 通过次数 | 5/8（62.5%） | 7/8（87.5%） |
-| 每次测试平均 token | 184,650 | 160,148 |
-
-通过率提高 **25 个百分点**，测试时平均 token 减少 **13.3%**，不含搜索开销。2 道改善，2 道持平。单次小样本尚不能证明稳定增益。
-
-**无需密钥即可复算。** 从仓库根目录运行以下命令，读取公开的脱敏账本。输出应包含 `Verified 149 events` 和逐题成绩。
-
-```bash
-PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
-```
-
-[查看实验记录](examples/results/terminal-bench-v0.7/) · [试用冻结版](examples/benchmarks/terminal_bench/#try-a-frozen-harness) · [v0.6 递归改进对照](examples/results/terminal-bench-v0.6/)
 
 ## 常见问题
 

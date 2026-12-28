@@ -27,6 +27,22 @@ The search used only `sparql-university` and `regex-log`. In round one, `r0B` fl
 
 The [frozen patch](../../benchmarks/terminal_bench/variants/glm53-r1b.patch) is optional. [Apply it to a fresh workspace](../../benchmarks/terminal_bench/#try-a-frozen-harness) to inspect the exact agent. The default seed is unchanged.
 
+## Follow the decisions
+
+The public [ledger](ledger.jsonl) records trial scores, token counts, step counts and the agent's completion flag. The step descriptions and individual check counts below come from our review of the original trajectories and verifier reports. We omit raw conversations, solutions and grader output from the public export. Event numbers refer to the zero-based `seq` field.
+
+### Training · Which edit survived?
+
+1. **A valid query can return the wrong set.** On [SPARQL University](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/sparql-university/instruction.md), the seed's query ran but omitted one qualifying person (event 4). The analyst identified a truncated read and reliance on manual checks. Both candidates added verification guidance. Only `r0B` passed both query trials (57 and 59). It won round one (71) despite using more tokens. The run cannot establish which edit made the difference.
+2. **A passing trial can expose wasted work.** On [Regex Log](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/regex-log/instruction.md), `r0B` rejected a plain `done` response at step 19 (event 60). In `r1B`, the same format triggered a check at step 20 and ended the trial at step 27 (106). Across both training tasks, `r1B` matched the incumbent's 4/4 and cut average tokens by 21.2%. The competing `r1A` lost both graph trials. The selector chose `r1B` at event 113 and froze it at 114.
+
+### Held-out work · Did the change transfer?
+
+- **[Financial Document Processor](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/financial-document-processor/instruction.md).** Compare events 128 and 145. The seed finished at step 47 but a wrong amount left one of seven checks failing. The frozen agent loaded its self-check skill at step 30, reached the 60-step cap and passed all seven checks. This is why `finished` and `reward` are separate fields.
+- **[Large-Scale Text Editing](https://github.com/harbor-framework/terminal-bench-2/blob/2fd12b88aafdd04a52c298e3940bcb189f9766d6/large-scale-text-editing/instruction.md).** Both `r1B` trials triggered the reminder. One used a disallowed Vim command and passed four of five checks (146). The other passed all five (147). The reminder preceded a file check and a note in the passing trial, with no observed change to the macro logic after the reminder.
+
+**Try reading the cost column by task.** Both tasks with more passes also used more tokens in total. The aggregate reduction came mainly from `code-from-image`, where both agents passed twice. The overall average conceals that trade-off.
+
 ## Check the numbers offline
 
 From the repository root with Python 3.11+ and Bash, run
@@ -35,7 +51,9 @@ From the repository root with Python 3.11+ and Bash, run
 PYTHONPATH=src python examples/results/terminal-bench-v0.7/collect.py
 ```
 
-The [script](collect.py) verifies the [public measurement ledger](ledger.jsonl), checks for missing, duplicate or premature test trials, and recomputes the table from individual rewards and token counts. The export retains all 149 events in order, including rejected edits and interrupted attempts. It omits local paths, raw transcripts, task content, solutions and free-form messages. Its hash chain was rebuilt after redaction. Verification checks consistency of the export. It cannot independently authenticate the private source files or rerun the original graders.
+The [script](collect.py) verifies the ledger, rebuilds each candidate's training scores from graded trials available at the time, then calls the [selector](../../../src/nanorsi/select.py) and checks both winners against the recorded decisions. It checks the frozen version before counting the held-out trials. Missing, duplicate or premature test trials fail the check.
+
+The export retains all 149 events in order, including rejected edits and interrupted attempts. It omits local paths, raw transcripts, task content, solutions and free-form messages. Its hash chain was rebuilt after redaction. Verification checks consistency of the export. It cannot independently authenticate the private source files or rerun the original graders.
 
 The selected harness was frozen at event 114. All 16 test trials ran after the freeze, with no retries or missing grades. Each recorded reward was checked against Harbor's result and the task verifier's reward file. One `r1B` trial reached the step limit, but the verifier passed the work on disk. All four failed trials had failed task assertions.
 
