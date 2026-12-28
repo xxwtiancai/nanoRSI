@@ -4,28 +4,102 @@
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="#quick-start">Replay</a> ·
-  <a href="#use-a-model">Setup</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#use-a-model">API setup</a> ·
   <a href="#run-terminal-bench">Benchmark</a> ·
   <a href="#terminal-bench-20-pilot">Results</a>
 </p>
 
-**How can a query run successfully and still miss a professor?** In this Terminal-Bench 2.0 experiment, nanoRSI used a knowledge graph and a log parser to improve a terminal agent while keeping GLM-5.3 fixed. After two rounds, we froze the agent and tested it on new work, including invoice processing and a million-row CSV.
+**Run an agent self-improvement experiment with your own model.** The model tackles tasks, analyzes failures, proposes code changes and reviews candidates. Its weights stay fixed. Task checks supply the scores and nanoRSI selects the next agent.
 
 ## Quick start
 
-**Replay the real selection decisions locally.** You need Git, Python 3.11+ and Bash. The command runs nanoRSI’s [selector](src/nanorsi/select.py) on recorded trials without installing the package, calling a model or starting Docker. On Windows, use WSL.
+**A live search requires a model endpoint and a valid API Key.** This walkthrough uses GLM-5.3 and Terminal-Bench 2.0. You need Git, Python 3.11+, Bash and Docker. On Windows, use WSL. Without Docker, complete the model setup and use the [practice tasks](#run-the-practice-tasks). They also call your model.
+
+> [!WARNING]
+> Use a disposable, isolated environment and a limited API key. Generated Python and Bash can run with your permissions. Candidate Python can run on the host even when Docker runs the tasks. Model calls may incur charges. Read the [security guide](SECURITY.md) first.
+
+<a id="use-a-model"></a>
+
+### 1. Clone and install
 
 ```bash
 git clone https://github.com/xxwtiancai/nanoRSI.git
 cd nanoRSI
 python3 --version
-PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+nanorsi --version
 ```
 
-Already cloned the repo? Run the last two lines from its root. If needed, replace `python3` with a newer interpreter such as `python3.11`.
+Already cloned the repo? Start at line three from its root. If needed, use `python3.11` or a newer interpreter to create the environment. Expect `nanoRSI 0.7.0`. In a new terminal, return to the repo root, activate the environment again and set the variables below.
 
-The first round compares two candidates, `r0A` and `r0B`, with the original agent (`seed`). The fractions show passes on the graph query and log parser respectively. Token counts are averages per training trial.
+### 2. Set the model, endpoint and API key
+
+This example uses the [Z.ai general API](https://docs.z.ai/api-reference/introduction). Choose a model available to your account and a Chat Completions base URL. nanoRSI appends `/chat/completions` automatically.
+
+Save the key as one line in a private file outside the repo and workspace. Set the third variable to the **file path**. Keep the key itself out of shell history. Run the remaining steps in the same Bash session.
+
+```bash
+MODEL_ID="glm-5.3"
+MODEL_BASE_URL="https://api.z.ai/api/paas/v4"
+MODEL_KEY_FILE="$HOME/.nanorsi/keys/provider.key"
+test -r "$MODEL_KEY_FILE" && test -s "$MODEL_KEY_FILE" && echo "Key file ready"
+```
+
+If you don't see `Key file ready`, check the path and permissions. This checks only that the file is readable and nonempty.
+
+## Run Terminal-Bench
+
+### 3. Check Docker and Harbor
+
+Start Docker. If you use `uv`, install the tested [Harbor](https://github.com/laude-institute/harbor) version with `uv tool install harbor==0.28.0`.
+
+```bash
+docker info
+harbor --version
+```
+
+### 4. Prepare a fresh experiment
+
+Use the [published task split](examples/results/terminal-bench-v0.7/split.json). The model searches on a university graph query and a log-matching task for two rounds, with two candidates per round and two trials per task. Four other tasks are reserved until the agent is frozen.
+
+The first setup downloads the tasks and caches tools. Let `prepare` create a new `tb/` workspace with the original seed. The `nano` profile reads the custom split, and the following flags set the actual scale.
+
+```bash
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
+  --profile nano --split-file examples/results/terminal-bench-v0.7/split.json \
+  --model "$MODEL_ID" \
+  --base-url "$MODEL_BASE_URL" \
+  --api-key-file "$MODEL_KEY_FILE" \
+  --rounds 2 --candidates 2 --trials 2 --workers 3 --delta 0.017 \
+  --max-rollouts 48 --max-calls 62 --runner-timeout-s 4200
+nanorsi doctor --workspace ./tb
+```
+
+Look for `dry run ok` and `train 2, val 2, test 4`. This local check makes no model request. To test the API key and connection first, optionally run `nanorsi doctor --workspace ./tb --check-model`. That sends a live request.
+
+### 5. Start the live search
+
+**The next command calls the model and may incur charges.** The budget covers up to 48 rollout reservations and 62 search-role invocations. Each can involve multiple model requests. Infrastructure failures can trigger an extra Harbor attempt within a rollout. The published run took about 93 minutes on an M1 Pro, excluding setup.
+
+```bash
+nanorsi run --workspace ./tb
+cat tb/reports/report.md
+```
+
+Resume an interrupted run with `nanorsi run --workspace ./tb`. Read the report in this order.
+
+1. **Rounds** shows which candidate won. Inspect `tb/.nanorsi/rounds/r0/` for the first round’s diagnosis, proposals and reviews.
+2. **Selected agent** identifies the frozen version. Compare `tb/harness/` and `tb/harness.final/`. If the seed remains, no candidate won.
+3. **Test results** shows the scores and graded trial counts. A new run may select different edits or show no improvement.
+
+[Other run sizes and troubleshooting](examples/benchmarks/terminal_bench/) · [Published results](#terminal-bench-20-pilot)
+
+## How the agent changes
+
+**The following example comes from a completed GLM-5.3 run.** Each round compares two candidates, A and B. The fractions show passes on the graph query and log task. The initial agent is `seed`.
 
 ```text
 Agent  Passes   Tokens/run  Decision
@@ -36,10 +110,6 @@ r1A   0/2 + 2/2    264,557  rejected
 r1B   2/2 + 2/2    142,479  selected
 Selected: seed -> r0B -> r1B
 ```
-
-This replays decisions from the [public measurement ledger](examples/results/terminal-bench-v0.7/ledger.jsonl). To generate new edits and solve the tasks yourself, [configure a model](#use-a-model) and [run the benchmark](#run-terminal-bench).
-
-## How the agent changes
 
 ### Round 1 · Query a university knowledge graph
 
@@ -65,7 +135,7 @@ The code, prompts and settings together form the **harness**. nanoRSI implements
 
 ### After freezing · Do the edits transfer to different work?
 
-Read the `Held-out trials` section of the output. Each agent ran twice on each of four tasks that played no part in selection.
+This run froze `r1B`. Each agent ran twice on each of four tasks that played no part in selection.
 
 | Task | Seed | Frozen r1B |
 | --- | ---: | ---: |
@@ -80,9 +150,17 @@ Read the `Held-out trials` section of the output. Each agent ran twice on each o
 
 Pass rate rose from **62.5% to 87.5%** (+25 percentage points). Mean tokens per test trial fell from **184,650 to 160,148** (−13.3%), excluding search. Two tasks improved and two tied. Four distinct tasks are too few to establish a repeatable gain.
 
-**Try it.** The numbers in parentheses after each task are total tokens. Both tasks with extra passes used more tokens. How did the average still fall? Compare the two totals for `code-from-image`.
-
 [Run record and limitations](examples/results/terminal-bench-v0.7/) · [Try the frozen agent](examples/benchmarks/terminal_bench/#try-a-frozen-harness) · [Compare the v0.6 recursion study](examples/results/terminal-bench-v0.6/)
+
+## Optional offline checks
+
+`collect.py` reads the [public ledger](examples/results/terminal-bench-v0.7/ledger.jsonl) and recomputes the recorded decisions and scores. This check needs no API key because it makes no model calls, creates no new agents and runs no benchmark tasks.
+
+```bash
+PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
+```
+
+**Try it.** The numbers in parentheses after each task are total tokens. Both tasks with extra passes used more tokens. How did the average still fall? Compare the two totals for `code-from-image`.
 
 <details>
 <summary>Optional · Run a scripted smoke test locally without an API key</summary>
@@ -97,82 +175,9 @@ cat nano-demo/reports/report.md
 
 </details>
 
-## Use a model
-
-To let a model propose its own edits, complete both steps below. Then choose [Terminal-Bench](#run-terminal-bench) or the [practice tasks](#run-the-practice-tasks).
-
-> [!WARNING]
-> Use a disposable, isolated environment and a limited API key. Generated Python and Bash can run with your permissions. Candidate Python can run on the host even when Docker runs the tasks. Model calls may incur charges. Read the [security guide](SECURITY.md) first.
-
-### 1. Install the command-line tool
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-nanorsi --version
-```
-
-Expect `nanoRSI 0.7.0`. In a new terminal, return to the repo root, activate the environment again and set the variables below.
-
-### 2. Set the model, endpoint and key file
-
-This example uses the [Z.ai general API](https://docs.z.ai/api-reference/introduction). Choose a model available to your account and a Chat Completions base URL. nanoRSI appends `/chat/completions` automatically.
-
-Save the key as one line in a private file outside the repo and workspace. Set the third variable to the **file path**. Keep the key itself out of shell history. Run the remaining steps in the same Bash session.
-
-```bash
-MODEL_ID="glm-5.3"
-MODEL_BASE_URL="https://api.z.ai/api/paas/v4"
-MODEL_KEY_FILE="$HOME/.nanorsi/keys/provider.key"
-test -r "$MODEL_KEY_FILE" && test -s "$MODEL_KEY_FILE" && echo "Key file ready"
-```
-
-If you don't see `Key file ready`, check the path and permissions. This checks only that the file is readable and nonempty.
-
-## Run Terminal-Bench
-
-Complete the [model setup](#use-a-model), then choose one route.
-
-- **First benchmark run.** Follow the steps below for the default `mini` tasks.
-- **Repeat the GLM-5.3 pilot.** Use the [pilot commands](examples/results/terminal-bench-v0.7/#repeat-the-protocol) instead. The pilot used a different test split.
-- **Start with the frozen agent.** [Apply the r1B patch](examples/benchmarks/terminal_bench/#try-a-frozen-harness) in a fresh workspace before starting a search.
-
-### 1. Check the environment
-
-Start Docker. If you use `uv`, install the tested [Harbor](https://github.com/laude-institute/harbor) version with `uv tool install harbor==0.28.0`.
-
-```bash
-docker info
-harbor --version
-```
-
-### 2. Prepare the default tasks
-
-The `mini` profile uses 2 training, 2 validation and 4 test tasks, with two rounds and two trials per task. The first setup downloads tasks and caches verifier tools. `prepare` creates and configures a fresh `tb/` workspace. Skip `new` and `configure` for this route.
-
-```bash
-python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
-  --model "$MODEL_ID" \
-  --base-url "$MODEL_BASE_URL" \
-  --api-key-file "$MODEL_KEY_FILE"
-nanorsi doctor --workspace ./tb
-```
-
-### 3. Run and compare
-
-Check that `doctor` shows `train 2, val 2, test 4`. Expect 36 task executions if every candidate runs, a new agent wins and no retries are needed. Check your spending limit first.
-
-```bash
-nanorsi run --workspace ./tb
-cat tb/reports/report.md
-```
-
-In **Test results**, compare the seed and frozen agent on the same tasks. Check the graded counts before interpreting the scores. The [benchmark guide](examples/benchmarks/terminal_bench/) covers budgets, reference checks and network issues.
-
 ## Run the practice tasks
 
-**Use this route to try the full loop with your model.** The eight bundled exercises run without Docker. Skip this section if you chose the benchmark.
+**This alternative also requires an API key.** Complete [model setup](#use-a-model) to run the eight bundled exercises without Docker. Skip this section if you chose the benchmark.
 
 ### 1. Create and check a workspace
 

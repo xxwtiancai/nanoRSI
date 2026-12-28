@@ -4,28 +4,102 @@
 
 <p align="center">
   <a href="README.md">English</a> ·
-  <a href="#快速开始">重放实验</a> ·
-  <a href="#接入模型">配置模型</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#接入模型">接入模型</a> ·
   <a href="#运行-terminal-bench">跑基准</a> ·
   <a href="#terminal-bench-20-小规模实测">实验结果</a>
 </p>
 
-**一条能执行的查询，为什么会漏掉符合条件的教授？** 在这次 Terminal-Bench 2.0 实验中，nanoRSI 让 GLM-5.3 从知识图谱查询和日志匹配中找出问题，修改自己的执行代码、提示词和工具。模型权重始终固定。两轮搜索结束后，再用混合票据和百万行 CSV 等未见任务检验改动。
+**用自己的模型跑一次智能体自我改进实验。** nanoRSI 让大模型执行任务、分析失败、提出代码修改并审查候选版本。模型权重保持不变。任务自带的测试负责判分，程序决定保留哪个版本。
 
 ## 快速开始
 
-**先在本机重放这次真实实验。** 只需 Git、Python 3.11+ 和 Bash。命令会用项目的[选择器](src/nanorsi/select.py)重新计算哪一版应该获选，无需安装项目、密钥或 Docker。Windows 用户可用 WSL。
+**真实进化需要大模型接口和有效的 API Key。** 以下用 GLM-5.3 跑 Terminal-Bench 2.0。准备 Git、Python 3.11+、Bash 和 Docker。Windows 用户可用 WSL。没有 Docker 时，完成模型配置后可改用[内置练习](#用内置任务做第一次实验)，同样会调用模型。
+
+> [!WARNING]
+> 使用一次性隔离环境和有限额度的密钥。生成的 Python 和 Bash 能以当前用户权限运行。即使任务用 Docker，候选 Python 仍可能在宿主机执行。模型调用可能产生费用。请先读[安全说明](SECURITY.md)。
+
+<a id="接入模型"></a>
+
+### 1. 下载并安装
 
 ```bash
 git clone https://github.com/xxwtiancai/nanoRSI.git
 cd nanoRSI
 python3 --version
-PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+nanorsi --version
 ```
 
-已有代码就从仓库根目录运行最后两行。若版本过低，把 `python3` 换成 `python3.11` 或更新版本。
+已有代码就从仓库根目录执行第三行及之后的命令。若系统的 Python 太旧，用 `python3.11` 或新版解释器创建虚拟环境。最后一行应显示 `nanoRSI 0.7.0`。重新打开终端后，回到仓库根目录，重新激活虚拟环境并设置下面的变量。
 
-先看训练结果。`seed` 是初始版，`r0A` 和 `r0B` 是第一轮的两个候选。两个分数分别对应知识图谱查询和日志匹配，每题各跑两次。最后两列是平均每次消耗的 token 和选择结果。
+### 2. 设置模型、接口和 API Key
+
+以下以 [Z.ai 通用 API](https://docs.z.ai/api-reference/introduction) 为例。请使用你账号可用的模型和兼容 Chat Completions 的基础地址。程序会自动追加 `/chat/completions`。
+
+将密钥单独存成一行文本，文件放在仓库和实验目录之外。将第三行换成自己的**文件路径**，不要把密钥本身粘进命令。后续命令在同一个 Bash 终端执行。
+
+```bash
+MODEL_ID="glm-5.3"
+MODEL_BASE_URL="https://api.z.ai/api/paas/v4"
+MODEL_KEY_FILE="$HOME/.nanorsi/keys/provider.key"
+test -r "$MODEL_KEY_FILE" && test -s "$MODEL_KEY_FILE" && echo "Key file ready"
+```
+
+没看到 `Key file ready` 时，请检查路径和权限。这一步只确认文件可读且非空。
+
+## 运行 Terminal-Bench
+
+### 3. 检查 Docker 和 Harbor
+
+启动 Docker。已安装 `uv` 的用户可用 `uv tool install harbor==0.28.0` 安装本项目实测的 [Harbor](https://github.com/laude-institute/harbor) 版本。
+
+```bash
+docker info
+harbor --version
+```
+
+### 4. 从初始版准备实验
+
+这条命令使用[已发布的任务划分](examples/results/terminal-bench-v0.7/split.json)。模型在大学知识图谱查询、日志匹配两道训练题上搜索两轮，每轮提出两个候选，每题各跑两次。冻结后才用另外四道题评测。
+
+首次准备会下载任务并缓存工具。让 `prepare` 创建新的 `tb/`，不要提前创建目录或应用冻结版补丁。这里用 `--profile nano` 读取自定义划分，下面的参数指定实际规模。
+
+```bash
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
+  --profile nano --split-file examples/results/terminal-bench-v0.7/split.json \
+  --model "$MODEL_ID" \
+  --base-url "$MODEL_BASE_URL" \
+  --api-key-file "$MODEL_KEY_FILE" \
+  --rounds 2 --candidates 2 --trials 2 --workers 3 --delta 0.017 \
+  --max-rollouts 48 --max-calls 62 --runner-timeout-s 4200
+nanorsi doctor --workspace ./tb
+```
+
+本地检查应显示 `dry run ok` 和 `train 2, val 2, test 4`。这一步不会请求模型。若要先测试 API Key 和连接，可执行 `nanorsi doctor --workspace ./tb --check-model`，它会发送真实请求。
+
+### 5. 启动真实进化
+
+**下面的 `run` 会调用模型并消耗额度。** 预算允许预留 48 次任务执行（rollout）和 62 次搜索角色调用，每次都可能包含多次模型请求。基础设施故障还可能触发同一次 rollout 内的 Harbor 重试。已发布的实测在 M1 Pro 上耗时约 93 分钟，不含环境准备。
+
+```bash
+nanorsi run --workspace ./tb
+cat tb/reports/report.md
+```
+
+中断后重复 `nanorsi run --workspace ./tb` 即可续跑。打开报告，按下面的顺序读。
+
+1. **Rounds** 看每轮选中了谁，打开 `tb/.nanorsi/rounds/r0/` 查看第一轮的失败分析、提案和审查。
+2. **Selected agent** 对照 `tb/harness/` 与 `tb/harness.final/` 看代码改动。仍为 `seed` 表示没有候选获选。
+3. **Test results** 先看有效试验数，再比较初始版与冻结版。新实验可能选出不同版本，也可能没有提升。
+
+[其他实验规模和网络排障](examples/benchmarks/terminal_bench/) · [查看已发布的实测结果](#terminal-bench-20-小规模实测)
+
+## 智能体如何改进
+
+**以下是一次已完成的 GLM-5.3 实验。** `seed` 是初始版，A、B 是每轮的两个候选。两个分数分别是知识图谱查询和日志匹配的通过次数。
 
 ```text
 Agent  Passes   Tokens/run  Decision
@@ -36,10 +110,6 @@ r1A   0/2 + 2/2    264,557  rejected
 r1B   2/2 + 2/2    142,479  selected
 Selected: seed -> r0B -> r1B
 ```
-
-这里重放的是[公开账本](examples/results/terminal-bench-v0.7/ledger.jsonl)里的选择过程。要让自己的模型重新解题、提出改动，跳到[配置模型](#接入模型)和[运行基准](#运行-terminal-bench)。
-
-## 智能体如何改进
 
 ### 第一轮 · 大学知识图谱查询
 
@@ -65,7 +135,7 @@ nanoRSI 用不超过 2,500 行标准库 Python 实现 [RRSI](https://github.com/
 
 ### 冻结后 · 换一类工作，还能做得更好吗？
 
-读命令输出的 `Held-out trials` 部分。以下四道题都没有参与搜索，初始版和冻结版各跑两次。
+这次实验冻结了 `r1B`。以下四道题都没有参与搜索，初始版和冻结版各跑两次。
 
 | 任务 | 初始版 | 冻结版 r1B |
 | --- | ---: | ---: |
@@ -80,9 +150,17 @@ nanoRSI 用不超过 2,500 行标准库 Python 实现 [RRSI](https://github.com/
 
 这次通过率 **62.5% → 87.5%**，提高 **25 个百分点**。每次测试平均消耗 **184,650 → 160,148 token**，下降 **13.3%**，不含搜索开销。只有 4 道不同的测试任务，尚不能证明稳定增益。
 
-**动手核对**　看每题后面括号里的 token 总量。两道提分的任务都用了更多 token。整体用量为何还能下降？对比从图片还原代码那一行。
-
 [完整记录与证据边界](examples/results/terminal-bench-v0.7/) · [试用冻结版](examples/benchmarks/terminal_bench/#try-a-frozen-harness) · [v0.6 递归改进对照](examples/results/terminal-bench-v0.6/)
+
+## 可选 · 离线核对历史成绩
+
+`collect.py` 只读取[公开账本](examples/results/terminal-bench-v0.7/ledger.jsonl)，复算当时的选择和成绩。它不会调用大模型、生成新代码或重新执行基准，所以这一步无需 API Key。
+
+```bash
+PYTHONPATH=src python3 examples/results/terminal-bench-v0.7/collect.py
+```
+
+**动手核对**　看每题后面括号里的 token 总量。两道提分的任务都用了更多 token。整体用量为何还能下降？对比从图片还原代码那一行。
 
 <details>
 <summary>可选练习 · 在本机执行一次不需要密钥的脚本演示</summary>
@@ -97,82 +175,9 @@ cat nano-demo/reports/report.md
 
 </details>
 
-## 接入模型
-
-想让模型自己提出改动，先完成下面两步，再选[真实基准](#运行-terminal-bench)或[内置练习](#用内置任务做第一次实验)。
-
-> [!WARNING]
-> 使用一次性隔离环境和有限额度的密钥。生成的 Python 和 Bash 能以当前用户权限运行。即使任务用 Docker，候选 Python 仍可能在宿主机执行。模型调用可能产生费用。请先读[安全说明](SECURITY.md)。
-
-### 1. 安装命令行工具
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-nanorsi --version
-```
-
-最后一行应显示 `nanoRSI 0.7.0`。重新打开终端后，回到仓库根目录，重新激活虚拟环境并设置下面的变量。
-
-### 2. 设置模型、接口和密钥文件
-
-以下以 [Z.ai 通用 API](https://docs.z.ai/api-reference/introduction) 为例。请使用你账号可用的模型和兼容 Chat Completions 的基础地址。程序会自动追加 `/chat/completions`。
-
-将密钥单独存成一行文本，文件放在仓库和实验目录之外。将第三行换成自己的**文件路径**，不要把密钥本身粘进命令。后续命令在同一个 Bash 终端执行。
-
-```bash
-MODEL_ID="glm-5.3"
-MODEL_BASE_URL="https://api.z.ai/api/paas/v4"
-MODEL_KEY_FILE="$HOME/.nanorsi/keys/provider.key"
-test -r "$MODEL_KEY_FILE" && test -s "$MODEL_KEY_FILE" && echo "Key file ready"
-```
-
-没看到 `Key file ready` 时，请检查路径和权限。这一步只确认文件可读且非空。
-
-## 运行 Terminal-Bench
-
-先完成[模型配置](#接入模型)，再按目标选一条路线。
-
-- **第一次跑基准**　按下方步骤运行默认的 `mini` 任务。
-- **复现 GLM-5.3 实测流程**　改用[实测复现命令](examples/results/terminal-bench-v0.7/#repeat-the-protocol)。该实验的测试题与默认 `mini` 不同。
-- **从冻结版继续搜索**　在新工作区首次运行前[应用 r1B 补丁](examples/benchmarks/terminal_bench/#try-a-frozen-harness)。
-
-### 1. 检查运行环境
-
-启动 Docker。已安装 `uv` 的用户可用 `uv tool install harbor==0.28.0` 安装本项目实测的 [Harbor](https://github.com/laude-institute/harbor) 版本。
-
-```bash
-docker info
-harbor --version
-```
-
-### 2. 准备默认任务
-
-`mini` 用 2 道训练题、2 道验证题、4 道测试题，搜索 2 轮，每题 2 次。首次准备会下载任务并缓存验证工具。`prepare` 会创建并配置新目录 `tb/`，不用再执行 `new` 或 `configure`。
-
-```bash
-python examples/benchmarks/terminal_bench/prepare.py prepare ./tb \
-  --model "$MODEL_ID" \
-  --base-url "$MODEL_BASE_URL" \
-  --api-key-file "$MODEL_KEY_FILE"
-nanorsi doctor --workspace ./tb
-```
-
-### 3. 运行并对比
-
-确认 `doctor` 显示 `train 2, val 2, test 4`。若所有候选都能评测、最终版本有变化且无需重试，预计执行 36 次任务。启动前请确认费用上限。
-
-```bash
-nanorsi run --workspace ./tb
-cat tb/reports/report.md
-```
-
-在 **Test results** 里先看有效试验数，再比较初始版和冻结版在同一批题上的分数。[基准指南](examples/benchmarks/terminal_bench/)还介绍了预算、参考解检查和网络排障。
-
 ## 用内置任务做第一次实验
 
-**先用这条路线检查模型能否完成整个流程。** 内置 8 道练习题，不需要 Docker。若已选择基准路线，可跳过本节。
+**可选路线，同样需要 API Key。** 完成[模型配置](#接入模型)后，可用内置 8 道练习题检查流程，无需 Docker。已跑基准的读者可以跳过本节。
 
 ### 1. 创建并检查工作区
 
