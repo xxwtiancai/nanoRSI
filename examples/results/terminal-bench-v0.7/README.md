@@ -48,12 +48,16 @@ The public [ledger](ledger.jsonl) records trial scores, token counts, step count
 From the repository root with Python 3.11+ and Bash, run
 
 ```bash
-PYTHONPATH=src python examples/results/terminal-bench-v0.7/collect.py
+python3 replay.py
 ```
 
-The [script](collect.py) verifies the ledger, rebuilds each candidate's training scores from graded trials available at the time, then calls the [selector](../../../src/nanorsi/select.py) and checks both winners against the recorded decisions. It checks the frozen version before counting the held-out trials. Missing, duplicate or premature test trials fail the check.
+The [root command](../../../replay.py) runs this study’s [replay script](collect.py). It verifies the ledger, rebuilds each candidate's training scores from graded trials available at the time, then calls the [selector](../../../src/nanorsi/select.py) and checks both winners against the recorded decisions. It checks the frozen version before counting the held-out trials. Missing, duplicate or premature test trials fail the check.
 
 The export retains all 149 events in order, including rejected edits and interrupted attempts. It omits local paths, raw transcripts, task content, solutions and free-form messages. Its hash chain was rebuilt after redaction. Verification checks consistency of the export. It cannot independently authenticate the private source files or rerun the original graders.
+
+To inspect the selected files without running them, use
+`python3 replay.py --export ./r1B` with Git installed. The [export guide](../../benchmarks/terminal_bench/#try-a-frozen-harness)
+explains how the seed and the selected tree are checked against their recorded digests.
 
 The selected harness was frozen at event 114. All 16 test trials ran after the freeze, with no retries or missing grades. Each recorded reward was checked against Harbor's result and the task verifier's reward file. One `r1B` trial reached the step limit, but the verifier passed the work on disk. All four failed trials had failed task assertions.
 

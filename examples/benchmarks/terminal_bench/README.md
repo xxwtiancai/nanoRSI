@@ -22,7 +22,7 @@ docker info
 
 - **Run the default mini experiment.** Use the commands below. [Check the scale and budget](#choose-the-size-before-you-start) before creating the workspace.
 - **Repeat the GLM-5.3 pilot.** Switch to the [custom split and commands](../../results/terminal-bench-v0.7/#repeat-the-protocol). The test tasks differ from `mini`.
-- **Try the frozen agent.** Prepare the workspace below, then [apply the patch](#try-a-frozen-harness) before starting the search.
+- **Try the frozen agent.** [Export the selected files](#try-a-frozen-harness) locally and inspect them before preparing a workspace.
 
 ### 3. Prepare a new workspace
 
@@ -49,16 +49,36 @@ cat tb/reports/report.md
 
 The optional [GLM-5.3 r1B patch](variants/glm53-r1b.patch) captures the agent selected in a two-round search with [this version of nanoRSI](https://github.com/xxwtiancai/nanoRSI/commit/f4082c061cd8408f7f1e0c1e8cb6282f299a92ae). It flags truncated output, adds a self-check skill, requests verification before finishing and accepts a final line of `done` when action parsing fails. The default seed stays available for comparison.
 
-To inspect this variant, complete [step 3](#3-prepare-a-new-workspace) in a **new** workspace. Stop before step 4. Review the patch, then run these commands from the checkout root on an isolated machine.
+From the checkout root, export the frozen agent to a **new** directory. This
+step requires Python 3.11+ and Git. It does not need a model, Docker, Harbor
+or benchmark data. It does not execute the generated agent.
 
 ```bash
-patch=examples/benchmarks/terminal_bench/variants/glm53-r1b.patch
-git apply --check --directory=tb/harness "$patch"
-git apply --directory=tb/harness "$patch"
-nanorsi doctor --workspace ./tb
+python3 replay.py --export ./r1B
+cat r1B/policy.toml
+cat r1B/skills/self-verify/SKILL.md
 ```
 
-This reproduces the selected harness files. Running a new search here will start from r1B. Keep a separate unmodified workspace for the original seed. The patch contains model-written Python and instructions that may install tools in the task container, consume additional steps or accept an unintended completion. Review the [execution risks](../../../SECURITY.md) before use.
+The benchmark [harness](harness/) supplies prompts and settings. Its Python loop
+comes from the [shared seed](../../../src/nanorsi/templates/default/harness/agent.py).
+The export verifies that combination against event 0, applies the patch in a
+temporary directory and checks the resulting files against freeze event 114.
+The expected tree digests are `c844e0d9ab912869` and `c0e4e5db6b00dc89`.
+
+To start a **new search from r1B**, review the generated code and [execution risks](../../../SECURITY.md),
+then complete model setup and the tool checks above. The following command can download
+tasks. Keep this workspace separate from the original seed run.
+
+```bash
+python examples/benchmarks/terminal_bench/prepare.py prepare ./tb-r1b \
+  --harness ./r1B --model "$MODEL_ID" \
+  --base-url "$MODEL_BASE_URL" --api-key-file "$MODEL_KEY_FILE"
+nanorsi doctor --workspace ./tb-r1b
+```
+
+This uses the default mini split. The variant may install tools in containers or
+accept a premature completion. Its next search starts with those changes already
+present. To reproduce the published protocol, [use the original seed instead](../../results/terminal-bench-v0.7/#repeat-the-protocol).
 
 ## Choose the size before you start
 

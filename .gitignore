@@ -9,6 +9,9 @@ dist/
 /nano-demo/
 /lab/
 /tb/
+/tb-pilot/
+/tb-r1b/
+/r1B/
 .coverage
 htmlcov/
 .mypy_cache/
