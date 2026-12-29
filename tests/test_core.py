@@ -197,6 +197,10 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual((ev.S, ev.C, ev.n_expected, ev.missing), (1 / 3, 20.0, 6, 3))
         self.assertTrue(ev.invalid(0.2))
         self.assertFalse(ev.invalid(0.5))
+        self.assertEqual(ev.to_json(), {"job": "base", "harness": "seed", "k": 2, "split": "train", "per_task": {
+            "a": {"rewards": [1.0, 0.0], "tokens": [10, 20], "missing": 0},
+            "b": {"rewards": [0.0], "tokens": [30], "missing": 1},
+            "c": {"rewards": [], "tokens": [], "missing": 2}}})
         self.assertEqual(EvalResult.from_json(ev.to_json()).to_json(), ev.to_json())
 
 

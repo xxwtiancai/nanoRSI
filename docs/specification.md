@@ -50,7 +50,7 @@ The core fits in 2,500 lines across 18 modules, plus the package initializer.
 | `src/nanorsi/propose.py` | The proposer: a coding agent jailed to a copy of the incumbent, ending with `done` and every edit tagged; an over-budget bundle, an invalid tree or an unmet reserved slot is bounced back |
 | `src/nanorsi/critic.py` | The critic: a model-free precheck (credential, verifier or run state, evolve-set task name) and a review of the diff; verdicts filed beside the proposal |
 | `src/nanorsi/evolve.py` | The run: baseline and noise band, rounds of analyse → draft → measure → select, edit and round events, resume, freeze |
-| `src/nanorsi/report.py` | A derived view over the ledger: standing, rounds, edits, evaluations, what was spent |
+| `src/nanorsi/report.py` | Verifies a ledger snapshot and reports selection, edits, raw scores, paired held-out results and recorded usage |
 | `src/nanorsi/templates.py` | The starter: a seed harness directory, the proposer's constitution, the role briefs, an eight-task smoke benchmark with fixed splits and programmatic checks |
 
 Budgets enforced by tests: core ≤ 2,500 lines, module ≤ 300 lines, function ≤ 50 lines,
@@ -204,6 +204,35 @@ search. The seed harness and the split membership are
 pinned in the ledger's first event and may not change afterwards. Every reservation,
 trial, search call, edit verdict, round and freeze is a hash-chained event; reports are
 derived views.
+
+### Paired results
+
+`nanorsi report` checks the event chain before replacing either report. Once a run
+has started, the recorded experiment name, model and search settings take precedence
+over the current configuration. Rebuilding the report spends no trials.
+
+Each split retains its raw trial mean `S` and graded denominator. A separate
+comparison appears on `test`, `val` or `holdout` once both the seed and a distinct
+frozen winner have completed that split after freezing. A winner that restored the
+seed files retains its training label. Its tree digest matches the seed, so the
+default evaluation scores only `seed`. An explicit request for another label with
+the seed digest is refused. Older ledgers keep both scores in the raw table.
+The report flags identical trees with `same_as_seed` and omits the comparison.
+
+Other archived candidates do not enter the comparison. For each task, use the
+last attempt per trial and average the graded rewards for each agent.
+Exclude a task if either side has no
+grade. Average the remaining tasks equally. A task with one graded repeat then
+counts as much as a task with two. With no shared tasks the difference is undefined.
+
+`report.json` stores the two sets of graded rewards by task, excluded task IDs,
+paired means, difference (final minus seed) and win/tie/loss counts under
+`paired[split]`. Task differences are rounded to 12 decimal places to suppress
+floating-point noise. The two-sided exact sign test drops ties and compares the
+observed directions with independent, equally likely wins and losses. With no
+non-tied tasks, `sign_p` is null. Two wins and two ties give p = 0.5.
+The test describes direction only. It cannot correct selective missingness,
+task dependence or run order. This diagnostic never changes selection.
 
 ## Rollout and evaluator protocols
 

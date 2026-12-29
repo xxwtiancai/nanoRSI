@@ -47,14 +47,13 @@ class Ledger:
             self._tail = (seq + 1, record["digest"])
         return record
 
-    def verify(self) -> int:
-        rows = self.events()
-        previous = ""
+    def verify(self, rows: list[dict] | None = None) -> int:
+        rows = self.events() if rows is None else rows
+        expected = ""
         for index, row in enumerate(rows):
-            digest = row.pop("digest", None)
-            if row.get("seq") != index or digest != _digest(previous, row):
+            expected = _digest(expected, {k: v for k, v in row.items() if k != "digest"})
+            if row.get("seq") != index or row.get("digest") != expected:
                 raise LedgerError(f"ledger broken at seq {index}")
-            previous = digest
         return len(rows)
 
     def count(self, event: str, **match) -> int:

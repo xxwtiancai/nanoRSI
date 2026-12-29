@@ -224,10 +224,10 @@ def score(session, label: str, tasks: list[dict], split: str) -> EvalResult:
     ids = [task["task_id"] for task in by_split(tasks, split)]
     if not ids:
         raise EvalError(f"the {split} split has no tasks in this workspace")
-    tree = archive(session, label)
+    tree = archive(session, label, for_eval=True)
     return measuring.evaluate(session, tree, label, index, ids, session.config.evolve.trials, label, split)
 
-def archive(session, label: str) -> dict:
+def archive(session, label: str, *, for_eval: bool = False) -> dict:
     """Only ledger labels, never caller-supplied paths or an edited copy of a measured tree."""
     expected = {}
     for row in session.ledger.events():
@@ -237,6 +237,8 @@ def archive(session, label: str) -> dict:
             expected.update((c["label"], c["tree_digest"]) for c in row["candidates"] if c.get("tree_digest"))
     if label not in expected:
         raise EvalError(f"no archived harness named {label!r}")
+    if for_eval and label != "seed" and expected[label] == expected["seed"]:
+        raise EvalError(f"{label!r} is identical to seed. Use --harness seed.")
     tree = harness.read_tree(session.state("harness", label))
     if harness.digest(tree) != expected[label]:
         raise EvalError(f"archived harness {label!r} changed or is missing; restore the measured files")
@@ -262,7 +264,6 @@ def noise(session) -> float:
     return float(rows[-1]["delta"])
 
 def _rows(session, job: str) -> list[dict]:
-    """The latest attempt per trial, including any retry that replaced a missing verdict."""
     return list(measuring.trials(session, job, "train").values())
 
 def _rounds(session) -> list[dict]:

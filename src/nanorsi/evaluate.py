@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,9 +52,7 @@ class EvalResult:
         return self.missing == self.n_expected or self.missing > max_missing_frac * self.n_expected
 
     def to_json(self) -> dict:
-        return {"job": self.job, "harness": self.harness, "k": self.k, "split": self.split,
-                "per_task": {name: {"rewards": r.rewards, "tokens": r.tokens, "missing": r.missing}
-                             for name, r in self.per_task.items()}}
+        return asdict(self)
 
     @classmethod
     def from_json(cls, data: dict) -> EvalResult:
@@ -86,16 +84,16 @@ def parse_score(data: object) -> dict | None:
     return {"n_passed": passed, "n_criteria": criteria, "all_pass": all_pass} if isinstance(all_pass, bool) else None
 
 def trials(session, job: str, split: str) -> dict[tuple[str, int], dict]:
+    return latest(session.ledger.events(), job, split)
+
+def latest(rows: list[dict], job: str, split: str) -> dict[tuple[str, int], dict]:
     """Latest attempt per trial, including retries, in the ledger."""
-    return {(row["task"], row["trial"]): row for row in session.ledger.events()
+    return {(row["task"], row["trial"]): row for row in rows
             if row.get("event") == "scored" and row.get("job") == job and row.get("split") == split}
 
 def evaluate(session, tree: dict[str, str], label: str, tasks: dict[str, dict], ids: list[str], k: int,
              job: str, split: str, retries: int = 1) -> EvalResult:
-    """k trials per task under one harness tree, in parallel. A graded trial already in the ledger
-    under this job and split is reused — a resumed run never redoes finished work — and one that
-    got no verdict is run again, up to `retries` times. `job` names the measurement, `label` the
-    harness tree that was measured."""
+    """Reuse graded slots of this job and split. Only missing verdicts get a fresh trial."""
     if split != "train" and not session.ledger.frozen():
         raise EvalError(f"the {split} split is scored only after `nanorsi freeze`")
     if split != "train" and session.ledger.count("eval", job=job, split=split):
@@ -141,25 +139,21 @@ def _score(session, task, job, split, run_dir: Path, error: str) -> dict | None:
         return {"n_passed": 0, "n_criteria": 1, "all_pass": False}  # the candidate's own code failed: nothing to verify
     result_path = run_dir / "score.json"
     config = session.config
-    if config.runner.kind == "command" and result_path.is_file():
-        return _read(result_path)
-    if not config.eval_command:
-        return None  # a fused runner left no score: this trial is ungraded
-    request = run_dir / "eval-request.json"
-    request.write_text(json.dumps({"task": task, "label": job, "split": split, "run_dir": str(run_dir),
-                                   "sandbox_dir": str(run_dir / "sandbox"), "harness_dir": str(run_dir / "harness")},
-                                  ensure_ascii=False, indent=1), encoding="utf-8")
-    env = {**os.environ, "NANORSI_EVAL_REQUEST": str(request), "NANORSI_EVAL_RESULT": str(result_path)}
-    try:
-        result_path.unlink(missing_ok=True)  # only a verifier verdict counts for the local agent
-        proc = subprocess.run(config.eval_command, cwd=str(session.workspace), env=env, capture_output=True,
-                              check=False, text=True, timeout=config.runner.timeout_s)
-        (run_dir / "eval.log").write_text(proc.stdout[-20000:] + "\n--stderr--\n" + proc.stderr[-20000:], encoding="utf-8")
-        return _read(result_path)
-    except (subprocess.TimeoutExpired, OSError, ValueError):
-        return None
-
-def _read(result_path: Path) -> dict | None:
+    if config.runner.kind != "command" or not result_path.is_file():
+        if not config.eval_command:
+            return None  # a fused runner left no score: this trial is ungraded
+        request = run_dir / "eval-request.json"
+        request.write_text(json.dumps({"task": task, "label": job, "split": split, "run_dir": str(run_dir),
+                                       "sandbox_dir": str(run_dir / "sandbox"), "harness_dir": str(run_dir / "harness")},
+                                      ensure_ascii=False, indent=1), encoding="utf-8")
+        env = {**os.environ, "NANORSI_EVAL_REQUEST": str(request), "NANORSI_EVAL_RESULT": str(result_path)}
+        try:
+            result_path.unlink(missing_ok=True)  # only a verifier verdict counts for the local agent
+            proc = subprocess.run(config.eval_command, cwd=str(session.workspace), env=env, capture_output=True,
+                                  check=False, text=True, timeout=config.runner.timeout_s)
+            (run_dir / "eval.log").write_text(proc.stdout[-20000:] + "\n--stderr--\n" + proc.stderr[-20000:], encoding="utf-8")
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            return None
     try:
         return parse_score(json.loads(result_path.read_text(encoding="utf-8")))
     except (OSError, ValueError):

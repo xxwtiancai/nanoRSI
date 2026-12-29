@@ -157,9 +157,11 @@ def _progress(done):
     print(f"Round {done['t'] + 1}   {shown} · {choice}", file=sys.stderr, flush=True)
 
 def _score(args, session, all_tasks):
-    standing = loop.summary(session)["harness"]
+    standing = loop.summary(session)
     split, named = getattr(args, "split", "test"), getattr(args, "harness", None)
-    labels = named.split(",") if named else list(dict.fromkeys(["seed", standing]))
+    labels = named.split(",") if named else ["seed"]
+    if not named and standing["frozen"] and standing["tree_digest"] != session.ledger.events()[0]["seed_digest"]:
+        labels.append(standing["harness"])
     scored = {}
     for label in labels:
         if args.command != "eval" and session.ledger.count("eval", job=label, split=split):
@@ -169,8 +171,7 @@ def _score(args, session, all_tasks):
         graded = result.n_expected - result.missing
         scored[label] = {"S": round(result.S, 4), "graded": graded, "expected": result.n_expected, "C": round(result.C, 1)}
         if args.command != "eval":
-            score = f"{result.S:.1%}" if graded else "ungraded"
-            print(f"Test      {label:<6} {score}  ({graded}/{result.n_expected} graded)")
+            print(f"Test      {label:<6} {result.S:.1%}  ({graded}/{result.n_expected} graded)")
     return scored
 
 def _demo(args):
@@ -257,13 +258,9 @@ def main(argv=None) -> int:
             files = templates.render(args.destination, goal=args.goal)
             print(f"created workspace with {len(files)} files; next: nanorsi configure --workspace {args.destination}")
             return 0
-        if args.command == "verify":
-            _root, _config, ledger = _open(args)
-            print(f"ledger: {ledger.verify()} events ok")
-            return 0
-        if args.command == "report":
+        if args.command in ("verify", "report"):
             root, config, ledger = _open(args)
-            print(report.write(root, ledger, config))
+            print(f"ledger: {ledger.verify()} events ok" if args.command == "verify" else report.write(root, ledger, config))
             return 0
         action = {"configure": cmd_configure, "doctor": cmd_doctor, "demo": _demo}.get(args.command, _experiment)
         result = action(args)
