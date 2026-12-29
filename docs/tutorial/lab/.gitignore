@@ -1,0 +1,7 @@
+# Local work by the reader. Keep the distributed exercises unchanged.
+/my_rsi.py
+/*/ledger.jsonl
+/*/runs/
+/*/report.json
+/*/frozen.json
+/wrong.json

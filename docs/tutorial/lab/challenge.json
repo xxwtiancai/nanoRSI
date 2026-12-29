@@ -1,0 +1,6 @@
+[
+  {"name": "tags-a", "text": " Java\nSQL\njava\n\n", "split": "train", "behavior": "early"},
+  {"name": "cities-a", "text": "Oslo\nLima\n  oslo\n", "split": "train", "behavior": "invalid"},
+  {"name": "tags-b", "text": " RED apple\nred APPLE\nGreen\n", "split": "test", "behavior": "early"},
+  {"name": "cities-b", "text": "苏州\n成都\n 苏州\n", "split": "test", "behavior": "invalid"}
+]

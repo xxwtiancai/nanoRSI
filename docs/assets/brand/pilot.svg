@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 292" width="960" height="292" role="img" aria-labelledby="title desc">
+  <title id="title">nanoRSI · GLM-5.3 · Terminal-Bench 2.0</title>
+  <desc id="desc">Training passes and mean tokens per graded rollout. The seed passed 3 of 4. The search chose r0B at 4 of 4 and r1B with the same score at a lower cost. After freezing, the held-out scores were 5 of 8 and 7 of 8.</desc>
+  <rect width="960" height="292" rx="12" fill="#f0f5fb"/>
+  <path d="M687 0h261q12 0 12 12v268q0 12-12 12H687z" fill="#13243c"/>
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M102 137 C170 137 164 77 234 77 H319 M335 77 C419 77 404 77 489 77 H574" stroke="#164bcc"/>
+    <path d="M102 137 C170 137 164 218 234 218 H319 M335 77 C419 77 404 218 489 218 H574" stroke="#91a1b6" stroke-dasharray="5 7"/>
+    <path d="M587 77H661l-9-8m9 8-9 8" stroke="#164bcc"/>
+  </g>
+  <g fill="#164bcc" stroke="#f0f5fb" stroke-width="4">
+    <circle cx="100" cy="137" r="11" fill="#13243c"/>
+    <circle cx="328" cy="77" r="11"/><circle cx="583" cy="77" r="11"/>
+  </g>
+  <g fill="#f0f5fb" stroke="#64748b" stroke-width="3">
+    <circle cx="328" cy="218" r="7"/><circle cx="583" cy="218" r="7"/>
+  </g>
+  <g font-family="ui-monospace,Consolas,monospace" text-anchor="middle" font-weight="700" font-size="25">
+    <g fill="#13243c"><text x="96" y="115">seed</text><text x="96" y="175">3/4</text></g>
+    <g fill="#164bcc"><text x="328" y="53">r0B · 4/4</text><text x="583" y="53">r1B · 4/4</text></g>
+    <g fill="#43546a"><text x="328" y="196">r0A · 3/4</text><text x="583" y="196">r1A · 2/4</text></g>
+    <g font-weight="400" font-size="21" fill="#41516a">
+      <text x="96" y="206">80,068</text>
+      <text x="328" y="120">180,874</text><text x="583" y="120">142,479</text>
+      <text x="328" y="258">114,638</text><text x="583" y="258">264,557</text>
+    </g>
+    <g fill="#f5f8ff">
+      <text x="824" y="61" font-family="system-ui,sans-serif" font-size="23">Test · 4 × 2</text>
+      <text x="762" y="123" fill="#c2d3ef">seed</text><text x="877" y="123" font-size="35">5/8</text>
+      <text x="762" y="198" fill="#a5c8ff">r1B</text><text x="877" y="198" font-size="35">7/8</text>
+    </g>
+    <path d="M729 152H919" stroke="#52647b"/>
+  </g>
+</svg>

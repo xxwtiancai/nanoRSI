@@ -1,21 +1,25 @@
 # Minimal RSI: the v0.7 design
 
-Status: implemented and tested offline (83 unit tests on Python 3.11, 3.12 and 3.13; a
-wheel installed into a fresh environment and driven through its whole lifecycle against a
-local stub endpoint), and run once on real Terminal-Bench tasks through the whole
-lifecycle — two evolve tasks, one round, 29.5 minutes — which is what found the analyst's
-report not ending its loop and the noise band collapsing at k = 1. That run measures no
-effect: its seed passed every task. **No effect has been measured.** The small
-Terminal-Bench pilot pre-registered in section 6 is the first run that can show one, and
-whatever it shows — a gain, nothing, or too little to tell — will be recorded as measured.
-The second attempt at the pilot was stopped as well (21:16–22:21 on the same day): on
-Terminal-Bench the loop had been handed the harness's *container* path to read its prompt
-files and settings from, and the loop runs on the host, where that path is nothing. In every
-real trial until then the model saw no prompt file and every setting was the loop's default,
-so an edit to a prompt or a setting could not take an effect, and both attempts' baselines and
-the one candidate measured are void. Fixed, locked by a test that drives the seed loop the
-way the adapter does, and not yet re-measured: **the seed's score on the evolve set under
-v0.7 is unknown.** The kernel specification is [`docs/specification.md`](../specification.md).
+**Current evidence.** The [published v0.7 experiment](../../examples/results/terminal-bench-v0.7/)
+used a separate four-task test split. Its [ledger](../../examples/results/terminal-bench-v0.7/ledger.jsonl)
+and [offline replay](../../replay.py) cover that run.
+The original pilot in section 6 used a different protocol and remains a historical
+record. See the [kernel specification](../specification.md) for current behavior.
+
+**Historical context for the original pilot, 19 December 2026.** The initial
+implementation passed 83 offline tests on Python 3.11, 3.12 and 3.13. A fresh
+wheel installation completed the lifecycle against a local stub endpoint. A
+29.5-minute smoke run on two real Terminal-Bench tasks exposed two issues in
+one round. The analyst kept running after reporting, and the noise band
+collapsed at k = 1. The seed passed every task, leaving no room to measure a gain.
+
+Section 6 preserves the original pilot protocol and the first stopped attempt.
+The second attempt also stopped (21:16–22:21 that day). The host loop received
+the harness's container path and could read neither its prompts nor its settings.
+All real trials up to that point used default settings and omitted the prompt
+files. This invalidated both baselines and the one candidate measurement. The
+path fix gained a [regression test](../../tests/test_tb_harbor_agent.py#L142-L164).
+At that point the corrected seed had yet to be measured on the original evolve set.
 
 This document records why v0.6 was replaced, what v0.7 is and is not, where it departs
 from the method it reimplements, and the protocol every reported number has to pass.
@@ -53,9 +57,9 @@ search roles hard-code a Vertex client; neither fits one laptop, so what is reim
 is its *method*, at a scale this machine can measure, and nothing here is a reproduction
 of its numbers.
 
-What v0.7 claims: the mechanism is as specified, small enough to read (18 modules, about
-2,400 lines, standard library only), and auditable end to end through one ledger. What it
-does not claim, until a run shows it: that it improves anything.
+The original design aimed for a small standard-library implementation auditable
+through one ledger. The [architecture tests](../../tests/test_architecture.py) enforce
+the size limits. The published experiment leaves repeatability open.
 
 ## 3. The shape
 

@@ -17,6 +17,25 @@ git diff --check
 The test suite uses scripted model responses. No API key or Docker service is
 required. For benchmark setup, see [Terminal-Bench](examples/benchmarks/terminal_bench/).
 
+## Project overview and course
+
+The local site uses the two root READMEs for its project overview. Keep their
+commands in sync. For the course, edit both languages in `docs/tutorial/lessons/`.
+Keep the exercise and its reference implementation separate in `docs/tutorial/lab/`.
+Use the chapter's `<!-- lab -->` marker to place the interactive exercise.
+The static reader loads local assets and works when opened directly from disk.
+
+```bash
+python3 docs/tutorial/build.py
+python3 docs/tutorial/build.py --check
+python3 -m unittest tests.test_course -v
+```
+
+Regenerate `docs/tutorial/site/data.js` after editing either README, the lessons or the lab.
+Open `docs/index.html` locally and check both languages on desktop and mobile.
+For a portable copy, run `python3 docs/tutorial/build.py --check --bundle course.zip`
+with a new output filename. Only distributed exercises belong in the package.
+
 ## Ground rules
 
 1. Add a failing test before changing runtime behavior. Run the suite before committing.

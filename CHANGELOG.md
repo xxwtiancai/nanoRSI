@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run `python3 replay.py` from the checkout to check the published GLM-5.3 search. Add `--export ./r1B` to reconstruct the frozen files with Git and compare both tree digests to the ledger, without importing the selected agent.
+- Build a small self-improvement loop in [ten linked lessons](docs/tutorial/README.md) with an [interactive reader](docs/index.html), Python exercises, cumulative checks and an independent task project. The offline lab uses scripted actions. Its two experimental arms are separate from the published model runs.
+- Compare the seed and frozen winner on shared held-out tasks. Reports retain raw trial scores and show task-weighted means, coverage, exclusions, wins, ties, losses and a two-sided sign test. Regenerating a report verifies the ledger and uses the recorded run settings.
+- Avoid a second held-out draw when the winning agent restored the exact seed files under a different label. Use `--harness seed` to score that tree.
 - Keep partial token counts from winning a tie on cost. A missing input or output count leaves the task score intact. The report labels an unknown baseline cost as unavailable.
 - Align new Terminal-Bench workspaces with the [RRSI coding preset](https://github.com/google-research/rrsi/blob/59cfe48/domains/coding/rrsi.json). The default band is 0.017. Choose `--delta calibrate` for within-task resampling and optionally add `--calibration-runs 2` for repeated baselines.
 - Review independent declarations together. Repairs start from the last candidate and keep every attempt. The reviewer checks the cumulative diff against the parent. The default permits five repairs and 62 search role calls on `mini`.

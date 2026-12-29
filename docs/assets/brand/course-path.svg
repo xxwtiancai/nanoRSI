@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="176" viewBox="0 0 900 176" role="img" aria-labelledby="title desc">
+  <title id="title">nanoRSI · Two rounds of the teaching experiment</title>
+  <desc id="desc">Both agents add verification. Only the adaptive proposer adds a retry in the second round.</desc>
+  <rect width="900" height="176" fill="#f2f6fa"/>
+  <path d="M0 1h900" stroke="#101d30" stroke-width="2"/>
+  <g fill="none" stroke-width="3">
+    <path stroke="#50657c" d="M85 88h66c61 0 43-45 102-45h535m-10-7 10 7-10 7"/>
+    <path stroke="#164bcc" d="M85 88h66c61 0 43 45 102 45h535m-10-7 10 7-10 7"/>
+    <path stroke="#164bcc" d="M449 133c65 0 42-46 108-46s50 46 107 46m-115-53 10 7-10 7"/>
+  </g>
+  <g fill="#101d30" font-family="system-ui,sans-serif" font-size="25" font-weight="650">
+    <text x="46" y="70">seed</text>
+    <text x="337" y="33">verify</text><text x="337" y="123">verify</text>
+    <text x="682" y="33">verify</text>
+    <text x="665" y="123" fill="#164bcc">verify + retry</text>
+  </g>
+  <circle cx="85" cy="88" r="8" fill="#101d30"/>
+  <circle cx="367" cy="43" r="8" fill="#50657c"/>
+  <circle cx="367" cy="133" r="8" fill="#164bcc"/>
+  <circle cx="717" cy="43" r="7" stroke="#50657c" stroke-width="3" fill="#f2f6fa"/>
+  <circle cx="717" cy="133" r="8" fill="#164bcc"/>
+</svg>

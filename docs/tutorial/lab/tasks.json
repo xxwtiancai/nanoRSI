@@ -1,0 +1,19 @@
+[
+  {
+    "name": "words-a", "split": "train", "kind": "words", "behavior": "early",
+    "text": "Dog cat dog APPLE Cat bee", "expected": "cat\ndog\napple\n"
+  },
+  {
+    "name": "table-a", "split": "train", "kind": "table", "behavior": "invalid",
+    "text": "name,age\nLin,18\n", "expected": "[{\"name\": \"Lin\", \"age\": 18}]\n"
+  },
+  {
+    "name": "words-b", "split": "test", "kind": "words", "behavior": "early",
+    "text": "Rain sun sun Fog Rain FOG fog", "expected": "fog\nrain\nsun\n"
+  },
+  {
+    "name": "table-b", "split": "test", "kind": "table", "behavior": "invalid",
+    "text": "name,age\nZhou,30\nLi,28\n",
+    "expected": "[{\"name\": \"Zhou\", \"age\": 30}, {\"name\": \"Li\", \"age\": 28}]\n"
+  }
+]
